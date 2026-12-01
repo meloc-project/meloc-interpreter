@@ -180,7 +180,7 @@ Modules can also offer **functions**. They are callable formulas that may just r
 When a module is executed:
 
 1. Loads _static_ properties.
-3. Loads _operation_ functions.
+2. Loads _operation_ functions.
 3. Loads _action_ functions.
 4. Loads _input_ properties.
 5. Loads _data_ properties.
