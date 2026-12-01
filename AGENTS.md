@@ -12,7 +12,7 @@ Meloc is a specification (spec) to **build software through declarations**. It d
 
 A **module** is a text document that represents a complete, self-contained and portable piece of software. The tool that reads and executes it is the **interpreter**. The person, entity or technology that writes it is the **author**.
 
-My goal is to polish the design of the spec’s version 0.0.0 before starting its development. This MVP (v0.0.0) is promised to launch in summer 2027.
+My goal is to create an **MVP verson of the Meloc interpreter** to test Meloc 0.0.0 before launching in spring 2027. The spec at GitHub is outdated, so trust this document before anything you could read there.
 
 ## Your Task
 
