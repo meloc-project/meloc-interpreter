@@ -250,7 +250,7 @@ The field `inputs` defines the structured info that the module receives when bei
 
 - `name`: mandatory. Admits a safe name.
 - `type`: mandatory. Admits a type expression.
-- `default-value`: optional if the type is optional, mandatory if it is not. Admits a formula expression.
+- `default-value`: only valid if the type is optional, in which case it is mandatory. Admits a formula expression.
 
 ### 14. Module Output
 
