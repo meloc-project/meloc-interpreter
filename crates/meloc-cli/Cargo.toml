@@ -1,0 +1,17 @@
+[package]
+name = "meloc-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+description = "Console implementation of the Meloc interpreter."
+
+[[bin]]
+name = "meloc"
+path = "src/main.rs"
+
+[dependencies]
+meloc-core = { workspace = true }
+clap = { workspace = true }

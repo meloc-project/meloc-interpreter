@@ -1,0 +1,18 @@
+[package]
+name = "meloc-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+description = "Core interpreter library for the Meloc specification."
+
+[dependencies]
+nested-text = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+num-rational = "0.4.2"
+num-bigint = "0.4"
+num-integer = "0.1.47"
+num-traits = "0.2.19"
