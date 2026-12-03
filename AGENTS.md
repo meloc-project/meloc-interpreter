@@ -212,21 +212,19 @@ Meloc uses safe names for field names —i.e. keys in the document’s dictionar
 
 Examples: `max-value`, `tic-tac-toe-engine`, `player-name-2`.
 
-### 8. Reserved words
+### 8. Reserved Words
 
 - and
-- assertion
 - else
-- expr
 - if
 - it
+- no
 - none
 - not
-- number
 - or
 - some
-- text
 - then
+- yes
 
 ### 9. Doctype
 
