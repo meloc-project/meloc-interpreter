@@ -425,3 +425,46 @@ fn cli_unknown_input_rejected() {
     assert!(!out.status.success());
     assert!(stderr(&out).contains("Unknown input 'nope'"));
 }
+
+
+fn run_with_stdin(args: &[&str], stdin_data: &str) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_meloc"))
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(stdin_data.as_bytes()).unwrap();
+    }
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn cli_module_from_stdin() {
+    let out = run_with_stdin(&["-"], HELLO_TEXT);
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert_eq!(stdout(&out), "\"Hello, world!\"\n");
+}
+
+#[test]
+fn cli_module_from_stdin_with_input() {
+    let out = run_with_stdin(&["-", "--input", "person=\"Ada\""], HELLO_TEXT);
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert_eq!(stdout(&out), "\"Hello, Ada!\"\n");
+}
+
+#[test]
+fn cli_module_from_stdin_with_batch() {
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let mut batch_path = std::env::temp_dir();
+    batch_path.push(format!("meloc-cli-test-{}-{id}-batch.nt", std::process::id()));
+    fs::write(&batch_path, "-\n    person: \"Ada\"\n-\n    person: \"Grace\"\n").unwrap();
+    let batch_arg = batch_path.to_str().unwrap().to_string();
+    let out = run_with_stdin(&["-", "--batch", &batch_arg], HELLO_TEXT);
+    let _ = fs::remove_file(&batch_path);
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert_eq!(stdout(&out), "\"Hello, Ada!\"\n\"Hello, Grace!\"\n");
+}

@@ -6,7 +6,7 @@ use meloc_core::{
 use nested_text::Top;
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::path::PathBuf;
 
 const LONG_ABOUT: &str = r#"
@@ -86,7 +86,8 @@ Notes:
 
 const FILE_LONG_HELP: &str = r#"
 Path to the .meloc module to execute. The file must contain a valid Meloc
-module in NestedText format, with `doctype` as its first field.
+module in NestedText format, with `doctype` as its first field. Use `-` to read
+the module source from standard input; `--input` and `--batch` still work.
 "#;
 
 const INPUT_LONG_HELP: &str = r#"
@@ -239,8 +240,20 @@ fn run_repl() {
     }
 }
 
+fn read_module_source(path: &std::path::Path) -> Result<String, String> {
+    if path == std::path::Path::new("-") {
+        let mut source = String::new();
+        io::stdin()
+            .read_to_string(&mut source)
+            .map_err(|err| format!("IO error: {err}"))?;
+        Ok(source)
+    } else {
+        fs::read_to_string(path).map_err(|err| format!("IO error: {err}"))
+    }
+}
+
 fn load_validated_module(path: &std::path::Path) -> Result<Module, String> {
-    let source = fs::read_to_string(path).map_err(|err| format!("IO error: {err}"))?;
+    let source = read_module_source(path)?;
     let module = parse_module(&source).map_err(|err| err.to_string())?;
     validate_module(&module).map_err(|err| err.to_string())?;
     Ok(module)
