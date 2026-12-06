@@ -34,7 +34,6 @@ pub enum DiagnosticKind {
     InvalidInput,
     TypeMismatch,
     NestedText,
-    Io,
 }
 
 /// Rust-style diagnostic: message + optional note + help + source span.
@@ -76,10 +75,6 @@ impl MelocDiagnostic {
         Self::new(DiagnosticKind::NestedText, message)
     }
 
-    pub fn io(message: impl Into<String>) -> Self {
-        Self::new(DiagnosticKind::Io, message)
-    }
-
     pub fn diagnostic(kind: DiagnosticKind, message: impl Into<String>) -> Self {
         Self::new(kind, message)
     }
@@ -109,7 +104,6 @@ impl fmt::Display for MelocDiagnostic {
             DiagnosticKind::InvalidInput => write!(f, "Invalid input: {}", self.message)?,
             DiagnosticKind::TypeMismatch => write!(f, "Type mismatch: {}", self.message)?,
             DiagnosticKind::NestedText => write!(f, "Nested text parse error: {}", self.message)?,
-            DiagnosticKind::Io => write!(f, "IO error: {}", self.message)?,
         }
         if let Some(span) = &self.span {
             write!(f, "\n  --> ")?;
@@ -134,12 +128,6 @@ impl fmt::Display for MelocDiagnostic {
 }
 
 impl std::error::Error for MelocDiagnostic {}
-
-impl From<std::io::Error> for MelocDiagnostic {
-    fn from(err: std::io::Error) -> Self {
-        MelocDiagnostic::io(err.to_string())
-    }
-}
 
 impl From<nested_text::Error> for MelocDiagnostic {
     fn from(err: nested_text::Error) -> Self {

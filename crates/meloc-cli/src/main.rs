@@ -1,17 +1,19 @@
 use clap::{CommandFactory, FromArgMatches, Parser};
 use meloc_core::{
-    evaluate_formula, execute_module, load_module, render_native_help, validate_module,
-    EvalContext, ExecutionResult,
+    evaluate_formula, execute_module, parse_module, render_native_help, validate_module,
+    EvalContext, ExecutionResult, Module,
 };
+use nested_text::Top;
 use std::collections::BTreeMap;
+use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
 const LONG_ABOUT: &str = r#"
 Meloc is a declarative module format: a module receives inputs and produces one output.
-This interpreter has three modes: execute a .meloc file, evaluate one formula with -e,
-or start an interactive REPL with no arguments. The REPL keeps no state: each line is
-evaluated in an empty context.
+This interpreter has four modes: execute a .meloc file, run a batch of input cases,
+evaluate one formula with -e, or start an interactive REPL with no arguments. The REPL
+keeps no state: each line is evaluated in an empty context.
 
 File execution pipeline:
   1. Parse the document as NestedText.
@@ -39,6 +41,14 @@ Examples:
   # Repeating decimal, written with three ASCII dots.
   meloc hello.meloc --input ratio=0.3...
 
+  # Run several input cases from a NestedText list of dictionaries.
+  # cases.nt:
+  #   -
+  #       person: "Ada"
+  #   -
+  #       person: "Grace"
+  meloc hello.meloc --batch cases.nt
+
   # Evaluate a formula directly, without a module file.
   meloc -e "2.divide(3)"
   # 0.3...
@@ -59,13 +69,15 @@ Input value rules:
 Output and diagnostics:
   The output is printed to stdout in Meloc form: "text", yes/no, numbers,
   none/some, or list(...). Diagnostics go to stderr and exit with code 1.
-  Diagnostic kinds include Invalid module, Missing input, Unknown input,
-  Invalid input, Type mismatch, Nested text parse error and IO error.
+  Core diagnostic kinds include Invalid module, Missing input, Unknown input,
+  Invalid input, Type mismatch and Nested text parse error. IO errors are
+  reported by the CLI, which is the component that reads files.
 
 Notes:
   - `-e` and the REPL use an empty context: no properties and no stored variables.
   - Type `exit` or `quit` to leave the REPL; Ctrl-D also exits.
-  - `--input` belongs to file mode only.
+  - `--input` and `--batch` belong to file mode; they cannot be combined.
+  - In batch mode, failing cases are reported and skipped; the exit code is 1 if any failed.
   - `some` is a presence value; it cannot be a concrete output or default value.
   - Repeating decimals use three dots: `0.3...` means one third.
   - `expr` is not needed because NestedText preserves text quoting.
@@ -97,6 +109,23 @@ The formula is evaluated in an empty context: property references and stored var
 are not available. This option cannot be combined with a module file or with --input.
 "#;
 
+const BATCH_LONG_HELP: &str = r#"
+Path to a NestedText file containing a list of input dictionaries, one per case.
+Each value is a Meloc expression string, so text values need embedded quotes:
+
+  -
+      person: "Ada"
+      flag: yes
+  -
+      person: "Grace"
+      flag: no
+
+One result line is printed per case, in Meloc syntax. If a case fails, an error
+is printed and the next case is still executed. The process exits with code 1
+if any case failed. This option requires a module file and cannot be combined
+with --input or --eval.
+"#;
+
 #[derive(Parser, Debug)]
 #[command(
     name = "meloc",
@@ -119,6 +148,16 @@ struct Cli {
         conflicts_with_all = ["file", "inputs"]
     )]
     formula: Option<String>,
+
+    /// Run a batch of input cases from a NestedText file.
+    #[arg(
+        long = "batch",
+        value_name = "FILE",
+        long_help = BATCH_LONG_HELP,
+        requires = "file",
+        conflicts_with_all = ["formula", "inputs"]
+    )]
+    batch: Option<PathBuf>,
 
     /// Input value in the form NAME=VALUE. Repeatable.
     #[arg(
@@ -200,6 +239,40 @@ fn run_repl() {
     }
 }
 
+fn load_validated_module(path: &std::path::Path) -> Result<Module, String> {
+    let source = fs::read_to_string(path).map_err(|err| format!("IO error: {err}"))?;
+    let module = parse_module(&source).map_err(|err| err.to_string())?;
+    validate_module(&module).map_err(|err| err.to_string())?;
+    Ok(module)
+}
+
+fn load_batch_cases(path: &std::path::Path) -> Result<Vec<BTreeMap<String, String>>, String> {
+    let source = fs::read_to_string(path).map_err(|err| format!("IO error: {err}"))?;
+    let value = nested_text::loads(&source, Top::List)
+        .map_err(|err| err.to_string())?
+        .ok_or_else(|| "Batch file must contain a list of input dictionaries".to_string())?;
+    let items = value
+        .as_list()
+        .ok_or_else(|| "Batch file must contain a list of input dictionaries".to_string())?;
+
+    let mut cases = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        let case_number = index + 1;
+        let pairs = item
+            .as_dict()
+            .ok_or_else(|| format!("Case {case_number} must be a dictionary"))?;
+        let mut case = BTreeMap::new();
+        for (name, value) in pairs {
+            let raw = value.as_str().ok_or_else(|| {
+                format!("Case {case_number}: input '{name}' must be a text value")
+            })?;
+            case.insert(name.clone(), raw.to_string());
+        }
+        cases.push(case);
+    }
+    Ok(cases)
+}
+
 fn run_file(path: &std::path::Path, raw_inputs: &[String]) {
     let provided = match parse_provided_inputs(raw_inputs) {
         Ok(v) => v,
@@ -209,7 +282,7 @@ fn run_file(path: &std::path::Path, raw_inputs: &[String]) {
         }
     };
 
-    let module = match load_module(path) {
+    let module = match load_validated_module(path) {
         Ok(m) => m,
         Err(err) => {
             eprintln!("error: {err}");
@@ -217,17 +290,51 @@ fn run_file(path: &std::path::Path, raw_inputs: &[String]) {
         }
     };
 
-    if let Err(err) = validate_module(&module) {
-        eprintln!("error: {err}");
-        std::process::exit(1);
-    }
-
     match execute_module(&module, &provided) {
         Ok(result) => print_result(&result),
         Err(err) => {
             eprintln!("error: {err}");
             std::process::exit(1);
         }
+    }
+}
+
+fn run_batch(module_path: &std::path::Path, batch_path: &std::path::Path) {
+    let module = match load_validated_module(module_path) {
+        Ok(m) => m,
+        Err(err) => {
+            eprintln!("error: {err}");
+            std::process::exit(1);
+        }
+    };
+
+    let cases = match load_batch_cases(batch_path) {
+        Ok(c) => c,
+        Err(err) => {
+            eprintln!("error: {err}");
+            std::process::exit(1);
+        }
+    };
+
+    let mut failed = false;
+    for (index, case) in cases.iter().enumerate() {
+        match execute_module(&module, case) {
+            Ok(result) => {
+                let output = result
+                    .output
+                    .map(|value| value.to_meloc())
+                    .unwrap_or_else(|| "none".to_string());
+                println!("{output}");
+            }
+            Err(err) => {
+                eprintln!("case {}: {err}", index + 1);
+                failed = true;
+            }
+        }
+    }
+
+    if failed {
+        std::process::exit(1);
     }
 }
 
@@ -241,7 +348,11 @@ fn main() {
     if let Some(formula) = cli.formula {
         eval_once(&formula);
     } else if let Some(path) = cli.file {
-        run_file(&path, &cli.inputs);
+        if let Some(batch_path) = cli.batch {
+            run_batch(&path, &batch_path);
+        } else {
+            run_file(&path, &cli.inputs);
+        }
     } else {
         run_repl();
     }
