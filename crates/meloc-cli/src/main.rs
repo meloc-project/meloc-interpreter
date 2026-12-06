@@ -1,6 +1,6 @@
-use clap::{CommandFactory, FromArgMatches, Parser};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use meloc_core::{
-    evaluate_formula, execute_module, parse_module, render_native_help, validate_module,
+    evaluate_formula, evaluate_formula_with_explain, execute_module, parse_module, render_native_help, validate_module,
     EvalContext, ExecutionResult, Module,
 };
 use nested_text::Top;
@@ -136,6 +136,10 @@ with --input or --eval.
     after_long_help = AFTER_LONG_HELP
 )]
 struct Cli {
+    /// Subcommand: `meloc info FILE` or `meloc check FILE`.
+    #[command(subcommand)]
+    command: Option<Commands>,
+
     /// Path to a .meloc module file.
     #[arg(value_name = "FILE", long_help = FILE_LONG_HELP, conflicts_with = "formula")]
     file: Option<PathBuf>,
@@ -160,6 +164,10 @@ struct Cli {
     )]
     batch: Option<PathBuf>,
 
+    /// Print an evaluation trace (formula, context, AST, result) in addition to output.
+    #[arg(long = "explain")]
+    explain: bool,
+
     /// Input value in the form NAME=VALUE. Repeatable.
     #[arg(
         long = "input",
@@ -168,6 +176,32 @@ struct Cli {
         requires = "file"
     )]
     inputs: Vec<String>,
+}
+
+/// Subcommands that inspect a module without executing it.
+#[derive(Subcommand, Debug)]
+enum Commands {
+    /// Print read-only module metadata. Does not execute the module.
+    Info {
+        /// Path to a .meloc module file, or `-` for stdin.
+        file: PathBuf,
+    },
+
+    /// Validate a module without executing it or printing output.
+    Check {
+        /// Path to a .meloc module file, or `-` for stdin.
+        file: PathBuf,
+    },
+
+    /// Canonicalize NestedText without validating or executing a module.
+    Fmt {
+        /// Path to a `.meloc` file, or `-` for stdin.
+        file: PathBuf,
+
+        /// Rewrite the file in place instead of printing to stdout.
+        #[arg(long = "write")]
+        write: bool,
+    },
 }
 
 fn parse_provided_inputs(raw: &[String]) -> Result<BTreeMap<String, String>, String> {
@@ -190,13 +224,27 @@ fn print_result(result: &ExecutionResult) {
     }
 }
 
-fn eval_once(source: &str) {
+fn eval_once(source: &str, explain: bool) {
     let ctx = EvalContext::new(BTreeMap::new());
-    match evaluate_formula(source, &ctx) {
-        Ok(value) => println!("{}", value.to_meloc()),
-        Err(err) => {
-            eprintln!("error: {err}");
-            std::process::exit(1);
+    if explain {
+        match evaluate_formula_with_explain(source, &ctx) {
+            Ok(evaluation) => {
+                for line in &evaluation.trace {
+                    println!("{line}");
+                }
+            }
+            Err(err) => {
+                eprintln!("error: {err}");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        match evaluate_formula(source, &ctx) {
+            Ok(value) => println!("{}", value.to_meloc()),
+            Err(err) => {
+                eprintln!("error: {err}");
+                std::process::exit(1);
+            }
         }
     }
 }
@@ -286,7 +334,24 @@ fn load_batch_cases(path: &std::path::Path) -> Result<Vec<BTreeMap<String, Strin
     Ok(cases)
 }
 
-fn run_file(path: &std::path::Path, raw_inputs: &[String]) {
+fn print_explain_file(module: &Module, result: &ExecutionResult, formula: Option<&str>, output_type: Option<&str>) {
+    println!("module.name: {}", module.name);
+    println!("module.doctype: {}", module.doctype);
+    for (name, value) in &result.inputs {
+        println!("context.input.{name}: {}", value.to_meloc());
+    }
+    if let (Some(formula), Some(output_type)) = (formula, output_type) {
+        println!("output.type: {output_type}");
+        println!("output.formula: {formula}");
+    }
+    if let Some(output) = &result.output {
+        println!("result: {}", output.to_meloc());
+    } else {
+        println!("result: none");
+    }
+}
+
+fn run_file(path: &std::path::Path, raw_inputs: &[String], explain: bool) {
     let provided = match parse_provided_inputs(raw_inputs) {
         Ok(v) => v,
         Err(err) => {
@@ -304,7 +369,15 @@ fn run_file(path: &std::path::Path, raw_inputs: &[String]) {
     };
 
     match execute_module(&module, &provided) {
-        Ok(result) => print_result(&result),
+        Ok(result) => {
+            if explain {
+                let formula = module.output.as_ref().map(|o| o.formula.as_str());
+                let output_type = module.output.as_ref().map(|o| o.type_expr.as_str());
+                print_explain_file(&module, &result, formula, output_type);
+            } else {
+                print_result(&result);
+            }
+        }
         Err(err) => {
             eprintln!("error: {err}");
             std::process::exit(1);
@@ -351,6 +424,84 @@ fn run_batch(module_path: &std::path::Path, batch_path: &std::path::Path) {
     }
 }
 
+fn run_info(path: &std::path::Path) {
+    let module = match load_validated_module(path) {
+        Ok(m) => m,
+        Err(err) => {
+            eprintln!("error: {err}");
+            std::process::exit(1);
+        }
+    };
+
+    println!("name: {}", module.name);
+    println!("doctype: {}", module.doctype);
+    println!("version: <unspecified>");
+    println!("inputs.count: {}", module.inputs.len());
+    for (index, input) in module.inputs.iter().enumerate() {
+        println!("input.{index}.name: {}", input.name);
+        println!("input.{index}.type: {}", input.type_expr);
+        if let Some(default_value) = &input.default_value {
+            println!("input.{index}.default-value: {default_value}");
+        } else {
+            println!("input.{index}.default-value: none");
+        }
+    }
+    if let Some(output) = &module.output {
+        println!("output.type: {}", output.type_expr);
+        println!("output.formula: {}", output.formula);
+    } else {
+        println!("output: none");
+    }
+}
+
+fn run_fmt(path: &std::path::Path, write: bool) {
+    if write && path == std::path::Path::new("-") {
+        eprintln!("error: cannot use --write when reading from stdin");
+        std::process::exit(1);
+    }
+
+    let source = match read_module_source(path) {
+        Ok(s) => s,
+        Err(err) => {
+            eprintln!("error: {err}");
+            std::process::exit(1);
+        }
+    };
+
+    let value = match nested_text::loads(&source, Top::Any) {
+        Ok(Some(v)) => v,
+        Ok(None) => {
+            eprintln!("error: cannot format an empty document");
+            std::process::exit(1);
+        }
+        Err(err) => {
+            eprintln!("error: {err}");
+            std::process::exit(1);
+        }
+    };
+
+    let formatted = nested_text::dumps(&value, &nested_text::DumpOptions::default());
+
+    if write {
+        if let Err(err) = fs::write(path, formatted) {
+            eprintln!("error: IO error: {err}");
+            std::process::exit(1);
+        }
+    } else {
+        print!("{formatted}");
+    }
+}
+
+fn run_check(path: &std::path::Path) {
+    match load_validated_module(path) {
+        Ok(_) => {}
+        Err(err) => {
+            eprintln!("error: {err}");
+            std::process::exit(1);
+        }
+    }
+}
+
 fn main() {
     // Keep the native reference generated from meloc-core instead of duplicating it here.
     let long_help = format!("{}\n\n{}", AFTER_LONG_HELP, render_native_help());
@@ -358,13 +509,22 @@ fn main() {
     let matches = command.get_matches_mut();
     let cli = Cli::from_arg_matches(&matches).expect("clap validated arguments");
 
+    if let Some(command) = cli.command {
+        match command {
+            Commands::Info { file } => run_info(&file),
+            Commands::Check { file } => run_check(&file),
+            Commands::Fmt { file, write } => run_fmt(&file, write),
+        }
+        return;
+    }
+
     if let Some(formula) = cli.formula {
-        eval_once(&formula);
+        eval_once(&formula, cli.explain);
     } else if let Some(path) = cli.file {
         if let Some(batch_path) = cli.batch {
             run_batch(&path, &batch_path);
         } else {
-            run_file(&path, &cli.inputs);
+            run_file(&path, &cli.inputs, cli.explain);
         }
     } else {
         run_repl();

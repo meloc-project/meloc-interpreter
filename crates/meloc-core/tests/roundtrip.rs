@@ -67,6 +67,10 @@ fn repeating_decimal_roundtrip_and_canonicalization() {
     }
     assert_eq!(evaluate_formula("0.33...", &ctx).unwrap().to_meloc(), "0.3...");
     assert_eq!(evaluate_formula("0.9...", &ctx).unwrap().to_meloc(), "1");
+    assert_eq!(evaluate_formula("0.09...", &ctx).unwrap().to_meloc(), "0.1");
+    assert_eq!(evaluate_formula("0.099...", &ctx).unwrap().to_meloc(), "0.1");
+    assert_eq!(evaluate_formula("0.0909...", &ctx).unwrap().to_meloc(), "0.09...");
+    assert_eq!(evaluate_formula("0.109...", &ctx).unwrap().to_meloc(), "0.11");
     assert_eq!(evaluate_formula("0.0...", &ctx).unwrap().to_meloc(), "0");
     assert_eq!(evaluate_formula("0.16...", &ctx).unwrap().to_meloc(), "0.16...");
 }

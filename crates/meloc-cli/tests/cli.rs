@@ -114,6 +114,58 @@ fn cli_eval_formula_directly() {
 }
 
 #[test]
+fn cli_fmt_canonical_nestedtext_stdout_and_write() {
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let mut path = std::env::temp_dir();
+    path.push(format!("meloc-cli-test-{}-{id}-fmt.meloc", std::process::id()));
+    fs::write(
+        &path,
+        "doctype: meloc@0.0.0/module\nname: t\noutput:\n  type: text\n  formula: \"x\"\n",
+    )
+    .unwrap();
+    let path_arg = path.to_str().unwrap().to_string();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_meloc"))
+        .args(["fmt", &path_arg])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert!(stdout(&out).contains("    type: text\n"));
+
+    let out = Command::new(env!("CARGO_BIN_EXE_meloc"))
+        .args(["fmt", &path_arg, "--write"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert_eq!(stdout(&out), "");
+    let rewritten = fs::read_to_string(&path).unwrap();
+    assert!(rewritten.contains("    type: text\n"));
+    let _ = fs::remove_file(&path);
+}
+
+#[test]
+fn cli_fmt_reads_module_from_stdin() {
+    let source = "doctype: meloc@0.0.0/module\nname: t\noutput:\n  type: text\n  formula: \"x\"\n";
+    let out = run_with_stdin(&["fmt", "-"], source);
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert!(stdout(&out).contains("    type: text\n"));
+}
+
+#[test]
+fn cli_explain_prints_trace() {
+    let out = Command::new(env!("CARGO_BIN_EXE_meloc"))
+        .args(["-e", "1.divide(3)", "--explain"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    let text = stdout(&out);
+    assert!(text.contains("formula: 1.divide(3)"));
+    assert!(text.contains("context.inputs: <empty>"));
+    assert!(text.contains("ast: MethodCall"));
+    assert!(text.contains("result: 0.3..."));
+}
+
+#[test]
 fn cli_eval_cannot_be_combined_with_file_or_input() {
     let path = temp_meloc("conflict", HELLO_TEXT);
     let out = Command::new(env!("CARGO_BIN_EXE_meloc"))

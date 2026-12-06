@@ -81,6 +81,36 @@ impl EvalContext {
 }
 
 pub fn evaluate_formula(source: &str, ctx: &EvalContext) -> Result<RuntimeValue> {
+    let expr = parse_formula(source)?;
+    eval(&expr, ctx)
+}
+
+/// A minimal evaluation explanation: formula, context, AST and result.
+#[derive(Debug, Clone)]
+pub struct Evaluation {
+    pub value: RuntimeValue,
+    pub trace: Vec<String>,
+}
+
+/// Parse and evaluate a formula, collecting a minimal `--explain` trace.
+pub fn evaluate_formula_with_explain(source: &str, ctx: &EvalContext) -> Result<Evaluation> {
+    let expr = parse_formula(source)?;
+    let mut trace = Vec::new();
+    trace.push(format!("formula: {source}"));
+    if ctx.inputs.is_empty() {
+        trace.push("context.inputs: <empty>".to_string());
+    } else {
+        for (name, value) in &ctx.inputs {
+            trace.push(format!("context.input.{name}: {}", value.to_meloc()));
+        }
+    }
+    trace.push(format!("ast: {expr:?}"));
+    let value = eval(&expr, ctx)?;
+    trace.push(format!("result: {}", value.to_meloc()));
+    Ok(Evaluation { value, trace })
+}
+
+fn parse_formula(source: &str) -> Result<Expr> {
     let tokens = tokenize(source)?;
     let mut parser = Parser::new(tokens);
     let expr = parser.parse_expr()?;
@@ -90,7 +120,7 @@ pub fn evaluate_formula(source: &str, ctx: &EvalContext) -> Result<RuntimeValue>
             parser.tokens[parser.pos]
         )));
     }
-    eval(&expr, ctx)
+    Ok(expr)
 }
 
 fn tokenize(source: &str) -> Result<Vec<Token>> {
@@ -1256,11 +1286,25 @@ pub fn parse_rational(s: &str) -> Result<BigRational> {
     };
 
     let rational = if repeating {
-        let repeating_digits = num_bigint::BigInt::from_str(frac_part).map_err(|_| invalid())?;
-        let denominator = num_bigint::BigInt::from(10u32).pow(frac_part.len() as u32)
-            - num_bigint::BigInt::from(1);
+        // `0.9...`, `0.99...` => 1; `0.09...`, `0.099...` => 1/10.
+        // A non-repeating prefix before `...` is preserved. If the digits
+        // already contain a repeated block, use its shortest length.
+        let (prefix, repetend) = split_repeating_digits(frac_part);
+        let prefix_len = prefix.len();
+        let repetend_len = repetend.len();
+        let prefix_value = if prefix.is_empty() {
+            num_bigint::BigInt::from(0)
+        } else {
+            num_bigint::BigInt::from_str(prefix).map_err(|_| invalid())?
+        };
+        let repetend_value = num_bigint::BigInt::from_str(repetend).map_err(|_| invalid())?;
+        let scale = num_bigint::BigInt::from(10u32).pow(prefix_len as u32);
+        let repetend_denominator =
+            (num_bigint::BigInt::from(10u32).pow(repetend_len as u32) - num_bigint::BigInt::from(1))
+                * &scale;
         BigRational::new(whole, num_bigint::BigInt::from(1))
-            + BigRational::new(repeating_digits, denominator)
+            + BigRational::new(prefix_value, scale.clone())
+            + BigRational::new(repetend_value, repetend_denominator)
     } else if frac_part.is_empty() {
         BigRational::new(whole, num_bigint::BigInt::from(1))
     } else {
@@ -1271,6 +1315,46 @@ pub fn parse_rational(s: &str) -> Result<BigRational> {
     };
 
     Ok(if sign < 0 { -rational } else { rational })
+}
+
+fn split_repeating_digits(frac: &str) -> (&str, &str) {
+    // Choose the shortest repetend; prefer an explicitly repeated block.
+    let len = frac.len();
+    // `not_repeated` puts already-repeated blocks first; then shortest k; then smallest prefix.
+    let mut best: Option<(bool, usize, usize)> = None;
+    for k in 1..=len {
+        for p in 0..=(len.saturating_sub(k)) {
+            let region_len = len - p;
+            if region_len < k || region_len % k != 0 {
+                continue;
+            }
+            let rep = &frac[p..p + k];
+            let mut matches = true;
+            let mut i = p + k;
+            while i < len {
+                if &frac[i..i + k] != rep {
+                    matches = false;
+                    break;
+                }
+                i += k;
+            }
+            if !matches {
+                continue;
+            }
+            let repeated = region_len > k;
+            let candidate = (!repeated, k, p);
+            if best.is_none() || candidate < best.unwrap() {
+                best = Some(candidate);
+            }
+        }
+    }
+    if let Some((_, k, p)) = best {
+        (&frac[..p], &frac[p..p + k])
+    } else {
+        // Fallback: repeat only the last digit after a non-repeating prefix.
+        let (prefix, last) = frac.split_at(len - 1);
+        (prefix, last)
+    }
 }
 
 fn collapse_spaces(s: &str) -> String {
