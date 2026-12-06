@@ -12,6 +12,4 @@ authors = ["Meloc Project"]
 [workspace.dependencies]
 meloc-core = { path = "crates/meloc-core" }
 nested-text = "0.1"
-thiserror = "2"
 clap = { version = "4", features = ["derive"] }
-serde = { version = "1", features = ["derive"] }

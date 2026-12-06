@@ -1,0 +1,296 @@
+use meloc_core::{execute_module, parse_module, RuntimeValue};
+use std::collections::BTreeMap;
+
+const HELLO: &str = r#"doctype: meloc@0.0.0/module
+name: hello
+
+output:
+    type: text
+    formula: "Hello, {person}!"
+
+inputs:
+    -
+        name: person
+        type: text
+"#;
+
+#[test]
+fn executes_hello() {
+    let module = parse_module(HELLO).unwrap();
+    let mut provided = BTreeMap::new();
+    provided.insert("person".to_string(), "\"world\"".to_string());
+    let result = execute_module(&module, &provided).unwrap();
+    assert_eq!(result.output, Some(RuntimeValue::Text("Hello, world!".to_string())));
+}
+
+#[test]
+fn requires_input() {
+    let module = parse_module(HELLO).unwrap();
+    let provided = BTreeMap::new();
+    assert!(execute_module(&module, &provided).is_err());
+}
+
+#[test]
+fn rejects_unknown_input() {
+    let module = parse_module(HELLO).unwrap();
+    let mut provided = BTreeMap::new();
+    provided.insert("foo".to_string(), "bar".to_string());
+    assert!(execute_module(&module, &provided).is_err());
+}
+
+#[test]
+fn evaluates_formula_interpolation() {
+    use meloc_core::evaluate_formula;
+    use meloc_core::EvalContext;
+    let mut inputs = BTreeMap::new();
+    inputs.insert("person".to_string(), RuntimeValue::Text("Ada".to_string()));
+    let ctx = EvalContext::new(inputs);
+    let value = evaluate_formula(r#""Hi, {person}!""#, &ctx).unwrap();
+    assert_eq!(value, RuntimeValue::Text("Hi, Ada!".to_string()));
+}
+
+#[test]
+fn list_join_text() {
+    use meloc_core::evaluate_formula;
+    use meloc_core::EvalContext;
+    let ctx = EvalContext::new(BTreeMap::new());
+    assert_eq!(evaluate_formula(r#"list("a", "b", "c").join-as-text(", ")"#, &ctx).unwrap(), RuntimeValue::Text("a, b, c".to_string()));
+    assert_eq!(evaluate_formula(r#"list("a", "b").join-as-text(separator: "|")"#, &ctx).unwrap(), RuntimeValue::Text("a|b".to_string()));
+    assert_eq!(evaluate_formula(r#"list("a", "b").join-as-text(-separator "|")"#, &ctx).unwrap(), RuntimeValue::Text("a|b".to_string()));
+    assert!(evaluate_formula("list(1, 2).join-as-text(\",\")", &ctx).is_err());
+    assert!(evaluate_formula(r#"list("a", 1).join-as-text(",")"#, &ctx).is_err());
+}
+
+#[test]
+fn list_add_requires_same_item_type() {
+    use meloc_core::evaluate_formula;
+    use meloc_core::EvalContext;
+    let ctx = EvalContext::new(BTreeMap::new());
+    assert_eq!(evaluate_formula("list(1, 2).add(3)", &ctx).unwrap().to_text(), "list(1, 2, 3)");
+    assert_eq!(evaluate_formula("list(1, 2).add(item: 3)", &ctx).unwrap().to_text(), "list(1, 2, 3)");
+    assert!(evaluate_formula("list(1, 2).add(\"3\")", &ctx).is_err());
+    // constructor rejects multi-type lists before output type-checking
+    assert!(evaluate_formula("list(1, \"1\")", &ctx).is_err());
+    assert!(evaluate_formula("list(5, \" apples\").as-text", &ctx).is_err());
+    assert_eq!(evaluate_formula("list(5.as-text, \" apples\").as-text", &ctx).unwrap(), RuntimeValue::Text("5 apples".to_string()));
+}
+
+#[test]
+fn text_to_number() {
+    use meloc_core::evaluate_formula;
+    use meloc_core::EvalContext;
+    let ctx = EvalContext::new(BTreeMap::new());
+    assert_eq!(evaluate_formula(r#""5".as-number"#, &ctx).unwrap().to_text(), "5");
+    assert_eq!(evaluate_formula(r#""-8.75".as-number"#, &ctx).unwrap().to_text(), "-8.75");
+    assert!(evaluate_formula(r#""abc".as-number"#, &ctx).is_err());
+    assert!(evaluate_formula(r#""5x".as-number"#, &ctx).is_err());
+}
+
+#[test]
+fn none_to_text() {
+    use meloc_core::evaluate_formula;
+    use meloc_core::EvalContext;
+    let ctx = EvalContext::new(BTreeMap::new());
+    assert_eq!(evaluate_formula("none.as-text", &ctx).unwrap(), RuntimeValue::Text("none".to_string()));
+}
+
+#[test]
+fn allows_escaped_quotes_inside_text() {
+    use meloc_core::evaluate_formula;
+    use meloc_core::EvalContext;
+    let ctx = EvalContext::new(BTreeMap::new());
+    let value = evaluate_formula(r#""Hello, my \"amigo\"!""#, &ctx).unwrap();
+    assert_eq!(value, RuntimeValue::Text("Hello, my \"amigo\"!".to_string()));
+}
+
+#[test]
+fn distinguishes_decimal_point_from_property_access() {
+    use meloc_core::evaluate_formula;
+    use meloc_core::EvalContext;
+    let ctx = EvalContext::new(BTreeMap::new());
+    // decimal point inside a number
+    assert_eq!(evaluate_formula("8.75", &ctx).unwrap().to_text(), "8.75");
+    // dot before a letter is property access, not a decimal
+    assert_eq!(evaluate_formula("5.as-text", &ctx).unwrap(), RuntimeValue::Text("5".to_string()));
+    assert_eq!(evaluate_formula("8.75.as-text", &ctx).unwrap(), RuntimeValue::Text("8.75".to_string()));
+}
+
+#[test]
+fn text_add_named_and_positional() {
+    use meloc_core::evaluate_formula;
+    use meloc_core::EvalContext;
+    let ctx = EvalContext::new(BTreeMap::new());
+    assert_eq!(evaluate_formula(r#""You're cute ".add(some.as-text).add("how")"#, &ctx).unwrap(), RuntimeValue::Text("You're cute somehow".to_string()));
+    assert_eq!(evaluate_formula(r#""a".add(text: "b")"#, &ctx).unwrap(), RuntimeValue::Text("ab".to_string()));
+    assert_eq!(evaluate_formula(r#""a".add(-text "b")"#, &ctx).unwrap(), RuntimeValue::Text("ab".to_string()));
+    // cannot mix named and positional
+    assert!(evaluate_formula(r#""a".add("b", text: "c")"#, &ctx).is_err());
+}
+
+#[test]
+fn some_keyword_semantics() {
+    use meloc_core::evaluate_formula;
+    use meloc_core::EvalContext;
+    let ctx = EvalContext::new(BTreeMap::new());
+    assert_eq!(evaluate_formula("5 = some", &ctx).unwrap(), RuntimeValue::Assertion(true));
+    assert_eq!(evaluate_formula("no = some", &ctx).unwrap(), RuntimeValue::Assertion(true));
+    assert_eq!(evaluate_formula("none = some", &ctx).unwrap(), RuntimeValue::Assertion(false));
+    assert_eq!(evaluate_formula("yes = no", &ctx).unwrap(), RuntimeValue::Assertion(false));
+    assert_eq!(evaluate_formula("yes = \"yes\"", &ctx).unwrap(), RuntimeValue::Assertion(false));
+    assert_eq!(evaluate_formula("\"5\" = 5.as-text", &ctx).unwrap(), RuntimeValue::Assertion(true));
+    assert_eq!(evaluate_formula("some.as-text", &ctx).unwrap(), RuntimeValue::Text("some".to_string()));
+    // `some` cannot be a concrete output/default value
+    assert!(evaluate_formula("if 5 = some then yes else no", &ctx).is_ok());
+}
+
+#[test]
+fn if_then_else_priority_and_embedding() {
+    use meloc_core::evaluate_formula;
+    use meloc_core::EvalContext;
+    let ctx = EvalContext::new(BTreeMap::new());
+    assert_eq!(evaluate_formula("if (yes = yes) then (\"a\") else (\"b\")", &ctx).unwrap(), RuntimeValue::Text("a".to_string()));
+    assert!(evaluate_formula("if yes then yes", &ctx).is_err());
+    assert_eq!(evaluate_formula(r#""x{if no then \"a\" else \"b\"}y""#, &ctx).unwrap(), RuntimeValue::Text("xby".to_string()));
+}
+
+#[test]
+fn validates_output_type() {
+    let make = |output_type: &str, formula: &str| {
+        format!(
+            r#"doctype: meloc@0.0.0/module
+name: t
+output:
+    type: {output_type}
+    formula: {formula}
+"#
+        )
+    };
+
+    // valid
+    for (t, f) in [("number", "5"), ("text", "\"hi\""), ("assertion", "yes"), ("assertion?", "none"), ("text", "\"x\"")] {
+        let module = parse_module(&make(t, f)).unwrap();
+        assert!(execute_module(&module, &BTreeMap::new()).is_ok(), "{t} {f}");
+    }
+    // invalid
+    for (t, f) in [("number", "\"5\""), ("text", "5"), ("assertion", "\"yes\""), ("assertion", "none"), ("text", "no")] {
+        let module = parse_module(&make(t, f)).unwrap();
+        assert!(execute_module(&module, &BTreeMap::new()).is_err(), "{t} {f}");
+    }
+}
+
+#[test]
+fn validates_list_types_and_to_text() {
+    use meloc_core::evaluate_formula;
+    use meloc_core::EvalContext;
+    let ctx = EvalContext::new(BTreeMap::new());
+    assert_eq!(evaluate_formula(r#"list("a", "b", "c").as-text"#, &ctx).unwrap(), RuntimeValue::Text("abc".to_string()));
+    assert_eq!(evaluate_formula("list(1, 2, 3).as-text", &ctx).unwrap(), RuntimeValue::Text("123".to_string()));
+
+    let make = |output_type: &str, formula: &str| format!(r#"doctype: meloc@0.0.0/module
+name: t
+output:
+    type: {output_type}
+    formula: {formula}
+"#);
+    // list requires item type; no multi-type; nesting allowed
+    for bad in ["list", "list(list)", "list(number, text)"] {
+        let src = make("text", "\"x\""); // type checked in validate; use parse+validate
+        let module = parse_module(&src.replace("type: text", &format!("type: {bad}"))).unwrap();
+        assert!(meloc_core::validate_module(&module).is_err(), "{bad}");
+    }
+    let module = parse_module(&make("list(list(text))", r#"list(list("a"), list("b"))"#)).unwrap();
+    assert!(execute_module(&module, &BTreeMap::new()).is_ok());
+    // multi-type list rejected by output type-checking with item-level detail
+    let module = parse_module(&make("list(number)", r#"list(1, "a")"#)).unwrap();
+    let err = execute_module(&module, &BTreeMap::new()).unwrap_err().to_string();
+    assert_eq!(err, "Type mismatch: list constructor cannot create a multi-type list");
+}
+
+#[test]
+fn executes_decimal_and_negative_numbers() {
+    const SRC: &str = r#"doctype: meloc@0.0.0/module
+name: num
+output:
+    type: text
+    formula: "{value}"
+inputs:
+    -
+        name: value
+        type: number
+"#;
+    let module = parse_module(SRC).unwrap();
+    for (raw, expected) in [("-8.75", "-8.75"), ("8.75", "8.75"), ("5", "5"), ("-3", "-3"), ("600500400300200100", "600500400300200100")] {
+        let mut provided = BTreeMap::new();
+        provided.insert("value".to_string(), raw.to_string());
+        let result = execute_module(&module, &provided).unwrap();
+        assert_eq!(result.output, Some(RuntimeValue::Text(expected.to_string())));
+    }
+}
+
+#[test]
+fn executes_assertion_input() {
+    const SRC: &str = r#"doctype: meloc@0.0.0/module
+name: assertion-hello
+
+output:
+    type: text
+    formula: "The statement is {flag}!"
+
+inputs:
+    -
+        name: flag
+        type: assertion
+"#;
+    let module = parse_module(SRC).unwrap();
+    let mut provided = BTreeMap::new();
+    provided.insert("flag".to_string(), "yes".to_string());
+    let result = execute_module(&module, &provided).unwrap();
+    assert_eq!(
+        result.output,
+        Some(RuntimeValue::Text("The statement is yes!".to_string()))
+    );
+}
+
+#[test]
+fn rejects_invalid_assertion_input() {
+    const SRC: &str = r#"doctype: meloc@0.0.0/module
+name: assertion-hello
+output:
+    type: text
+    formula: "The statement is {flag}!"
+inputs:
+    -
+        name: flag
+        type: assertion
+"#;
+    let module = parse_module(SRC).unwrap();
+    for bad in ["true", "false", "1", "0", "\"yes\"", "\"no\"", "y", "nope", ""] {
+        let mut provided = BTreeMap::new();
+        provided.insert("flag".to_string(), bad.to_string());
+        assert!(execute_module(&module, &provided).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn executes_number_input() {
+    const SRC: &str = r#"doctype: meloc@0.0.0/module
+name: hello
+
+output:
+    type: text
+    formula: "My favorite number is {favorite-number}!"
+
+inputs:
+    -
+        name: favorite-number
+        type: number
+"#;
+    let module = parse_module(SRC).unwrap();
+    let mut provided = BTreeMap::new();
+    provided.insert("favorite-number".to_string(), "9".to_string());
+    let result = execute_module(&module, &provided).unwrap();
+    assert_eq!(
+        result.output,
+        Some(RuntimeValue::Text("My favorite number is 9!".to_string()))
+    );
+}

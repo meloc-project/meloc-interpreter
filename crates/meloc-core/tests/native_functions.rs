@@ -1,0 +1,244 @@
+use meloc_core::{evaluate_formula, EvalContext, RuntimeValue};
+use std::collections::BTreeMap;
+
+fn ctx() -> EvalContext {
+    EvalContext::new(BTreeMap::new())
+}
+
+fn eval_text(expr: &str) -> String {
+    evaluate_formula(expr, &ctx()).unwrap().to_text()
+}
+
+fn eval_value(expr: &str) -> RuntimeValue {
+    evaluate_formula(expr, &ctx()).unwrap()
+}
+
+fn assert_valid(expr: &str, expected: &str) {
+    assert_eq!(eval_text(expr), expected, "expr: {expr}");
+}
+
+fn assert_invalid(expr: &str) {
+    assert!(evaluate_formula(expr, &ctx()).is_err(), "expr should fail: {expr}");
+}
+
+#[test]
+fn new_native_properties_and_functions() {
+    let cases = [
+        ("5.clamp(1, 3)", "3"),
+        ("5.clamp(min: 1, max: 3)", "3"),
+        ("-1.clamp(1, 3)", "1"),
+        ("2.clamp(1, 3)", "2"),
+        ("\"banana\".replace(\"a\", \"o\")", "bonono"),
+        ("\"banana\".replace(occurrence: \"a\", replacement: \"o\")", "bonono"),
+        ("\"Hello\".lowercase", "hello"),
+        ("\"Hello\".uppercase", "HELLO"),
+        ("list(1, 2, 3).reverse", "list(3, 2, 1)"),
+        ("list(\"a\", \"b\").reverse", "list(b, a)"),
+        ("list(1, 2, 3).replace(2, 9)", "list(1, 9, 3)"),
+        ("list(1, 2, 3).replace(occurrence: 2, replacement: 9)", "list(1, 9, 3)"),
+    ];
+    for (expr, expected) in cases {
+        assert_valid(expr, expected);
+    }
+    assert_invalid("5.clamp(3, 1)");
+    assert_invalid("list(1, 2).replace(\"x\", 9)");
+    assert_invalid("list(1, 2).replace(1, \"x\")");
+}
+
+#[test]
+fn number_root() {
+    let cases = [
+        ("9.root(2)", "3"),
+        ("9.root(degree: 2)", "3"),
+        ("27.root(3)", "3"),
+        ("16.root(4)", "2"),
+        ("-8.root(3)", "-2"),
+        ("1.root(2)", "1"),
+        ("0.root(3)", "0"),
+        ("0.25.root(2)", "0.5"),
+    ];
+    for (expr, expected) in cases {
+        assert_valid(expr, expected);
+    }
+    assert_invalid("8.root(2)");
+    assert_invalid("-9.root(2)");
+    assert_invalid("9.root(0)");
+    assert_invalid("9.root(-2)");
+}
+
+#[test]
+fn assertion_native_properties() {
+    let cases = [
+        ("yes.as-text", "yes"),
+        ("no.as-text", "no"),
+        ("yes.as-text", "yes"),
+        ("no.as-text", "no"),
+    ];
+    for (expr, expected) in cases {
+        assert_valid(expr, expected);
+    }
+}
+
+#[test]
+fn number_native_properties_and_functions() {
+    let cases = [
+        ("(-8.75).absolute", "8.75"),
+        ("8.75.round", "9"),
+        ("8.75.round-down", "8"),
+        ("8.75.round-up", "9"),
+        ("8.75.as-text", "8.75"),
+        ("8.75.as-text", "8.75"),
+        ("2.is-even", "yes"),
+        ("3.is-even", "no"),
+        ("2.is-odd", "no"),
+        ("3.is-odd", "yes"),
+        ("5.add(3)", "8"),
+        ("5.add(number: 3)", "8"),
+        ("5.add(-number 3)", "8"),
+        ("5.subtract(3)", "2"),
+        ("5.multiply(3)", "15"),
+        ("6.divide(3)", "2"),
+        ("6.divide(by: 3)", "2"),
+        ("6.divide(-by 3)", "2"),
+        ("7.modulo(3)", "1"),
+        ("7.modulo(by: 3)", "1"),
+        ("7.modulo(number: 3)", "1"),
+        ("2.power(3)", "8"),
+        ("2.power(of: 3)", "8"),
+        ("8.755.round-to(2)", "8.76"),
+        ("8.755.round-to(decimal-places: 2)", "8.76"),
+    ];
+    for (expr, expected) in cases {
+        assert_valid(expr, expected);
+    }
+    assert_invalid("5.add(\"3\")");
+    assert_invalid("5.divide(0)");
+    assert_invalid("5.add(3, number: 4)");
+}
+
+#[test]
+fn text_native_properties_and_functions() {
+    let cases = [
+        ("\"hello\".count", "5"),
+        ("\" hi \".trimmed", "hi"),
+        ("\"   hola       que tal?    \".spaces-collapsed", " hola que tal? "),
+        ("\"   \".spaces-collapsed", " "),
+        ("\"hola\".capitalized", "Hola"),
+        ("\"hOLA\".capitalized", "HOLA"),
+        ("\"\".capitalized", ""),
+        ("\"hi\".as-list", "list(h, i)"),
+        ("\"hi\".as-text", "hi"),
+        ("\"hi\".as-text", "hi"),
+        ("\"5\".as-number", "5"),
+        ("\"-8.75\".as-number", "-8.75"),
+        ("\"yes\".as-assertion", "yes"),
+        ("\"no\".as-assertion", "no"),
+        ("\"none\".as-presence", "none"),
+        ("\"some\".as-presence", "some"),
+        ("\"hello\".contains(\"ell\")", "yes"),
+        ("\"hello\".contains(\"x\")", "no"),
+        ("\"hello\".ends-with(\"lo\")", "yes"),
+        ("\"hello\".starts-with(\"he\")", "yes"),
+        ("\"a\".add(\"b\")", "ab"),
+        ("\"a\".add(text: \"b\")", "ab"),
+        ("\"hello\".replace-first(\"l\", \"L\")", "heLlo"),
+        ("\"hello\".replace-first(occurrence: \"l\", replacement: \"L\")", "heLlo"),
+        ("\"a,b\".split(\",\")", "list(a, b)"),
+        ("\"a,b\".split(by: \",\")", "list(a, b)"),
+        ("\"a,b\".split(text: \",\")", "list(a, b)"),
+    ];
+    for (expr, expected) in cases {
+        assert_valid(expr, expected);
+    }
+    assert_invalid("\"abc\".as-number");
+    assert_invalid("\"5x\".as-number");
+    assert_invalid("\"true\".as-assertion");
+    assert_invalid("\"1\".as-assertion");
+    assert_invalid("\"YES\".as-assertion");
+    assert_invalid("\"true\".as-presence");
+    assert_invalid("\"yes\".as-presence");
+    assert_invalid("\"a\".add(1)");
+    assert_invalid("\"a\".add(\"b\", text: \"c\")");
+}
+
+#[test]
+fn list_native_properties_and_functions() {
+    let cases = [
+        ("list(1, 2, 3).count", "3"),
+        ("list(1, 2).has-items", "yes"),
+        ("list().has-items", "no"),
+        ("list(1, 2).as-text", "12"),
+        ("list(1, 2).as-text", "12"),
+        ("list(1, 2).add(3)", "list(1, 2, 3)"),
+        ("list(1, 2).add(item: 3)", "list(1, 2, 3)"),
+        ("list(1, 2).set(1, 9)", "list(9, 2)"),
+        ("list(1, 2).set(index: 1, value: 9)", "list(9, 2)"),
+        ("list(1, 2).get(1)", "1"),
+        ("list(1, 2).get(index: 2)", "2"),
+        ("list(1, 2, 3, 4).filter(it.is-even)", "list(2, 4)"),
+        ("list(1, 2, 3).transform(it.as-text)", "list(1, 2, 3)"),
+        ("list(1, 2).every(it = some)", "yes"),
+        ("list().fill(\"x\", 2)", "list(x, x)"),
+        ("list().fill(value: \"x\", count: 2)", "list(x, x)"),
+        ("list(1, 2).join(list(3, 4))", "list(1, 2, 3, 4)"),
+        ("list(1, 2).join(list: list(3))", "list(1, 2, 3)"),
+        ("list(\"a\", \"b\").join-as-text(\", \")", "a, b"),
+        ("list(\"a\", \"b\").join-as-text(separator: \"|\")", "a|b"),
+    ];
+    for (expr, expected) in cases {
+        assert_valid(expr, expected);
+    }
+    assert_invalid("list(1, 2).add(\"3\")");
+    assert_invalid("list(1, 2).set(1, \"x\")");
+    assert_invalid("list(1, 2).join-as-text(\",\")");
+    assert_invalid("list(1, \"1\")");
+}
+
+#[test]
+fn none_and_some_native_properties() {
+    assert_valid("none.as-text", "none");
+    assert_valid("none.as-text", "none");
+    assert_valid("some.as-text", "some");
+    assert_valid("some.as-text", "some");
+    assert_eq!(eval_value("none"), RuntimeValue::None);
+    // `some` can be used in a formula (presence check) but not as concrete output
+    assert_valid("5 = some", "yes");
+    assert_valid("none = some", "no");
+    assert_eq!(eval_value("some"), RuntimeValue::Some); // raw eval returns keyword; output/default type checks reject it
+}
+
+#[test]
+fn operators_and_logic() {
+    let cases = [
+        ("yes and no", "no"),
+        ("yes or no", "yes"),
+        ("not no", "yes"),
+        ("not yes", "no"),
+        ("5 = 5.00", "yes"),
+        ("\"hello\" != \"hello\"", "no"),
+        ("1 != 2", "yes"),
+        ("1 != 1", "no"),
+        ("yes != no", "yes"),
+        ("none != none", "no"),
+        ("no = some", "yes"),
+        ("\"yes\" = yes", "no"),
+        ("1 < 2", "yes"),
+        ("2 <= 2", "yes"),
+        ("3 > 2", "yes"),
+        ("3 >= 4", "no"),
+        ("if yes then \"a\" else \"b\"", "a"),
+        ("if no then \"a\" else \"b\"", "b"),
+        (r#""x{if no then \"a\" else \"b\"}y""#, "xby"),
+    ];
+    for (expr, expected) in cases {
+        assert_valid(expr, expected);
+    }
+    assert_invalid("if yes then yes");
+}
+
+#[test]
+fn named_and_positional_arguments_cannot_be_mixed() {
+    assert_invalid("\"a\".add(\"b\", text: \"c\")");
+    assert_invalid("5.add(3, number: 4)");
+    assert_invalid("list(1, 2).set(1, 9, value: 10)");
+}

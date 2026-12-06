@@ -1,0 +1,6 @@
+doctype: meloc@0.0.0/module
+name: hello
+
+output:
+    type: number
+    formula: 6.5.round
