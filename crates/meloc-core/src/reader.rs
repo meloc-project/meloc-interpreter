@@ -1,7 +1,7 @@
 //! Reading Meloc documents from NestedText into the internal model.
 
 use crate::error::{MelocDiagnostic, Result};
-use crate::model::{Input, Module, Output};
+use crate::model::{Input, Module, Output, Static, StaticAccess};
 use nested_text::{loads, Top, Value};
 
 fn invalid(message: impl Into<String>) -> MelocDiagnostic {
@@ -45,6 +45,41 @@ fn parse_input(pairs: &[(String, Value)]) -> Result<Input> {
     })
 }
 
+fn parse_static(pairs: &[(String, Value)]) -> Result<Static> {
+    let mut name = None;
+    let mut type_expr = None;
+    let mut access = StaticAccess::Open;
+    let mut value_str = None;
+
+    for (key, value) in pairs {
+        match key.as_str() {
+            "name" => name = Some(as_text(value, "static.name")?),
+            "type" => type_expr = Some(as_text(value, "static.type")?),
+            "access" => {
+                let access_str = as_text(value, "static.access")?;
+                access = match access_str.as_str() {
+                    "open" => StaticAccess::Open,
+                    "private" => StaticAccess::Private,
+                    other => {
+                        return Err(invalid(format!(
+                            "invalid static access '{other}': expected 'open' or 'private'"
+                        )))
+                    }
+                };
+            }
+            "value" => value_str = Some(as_text(value, "static.value")?),
+            other => return Err(invalid(format!("unexpected field '{other}' in static"))),
+        }
+    }
+
+    Ok(Static {
+        name: name.ok_or_else(|| invalid("missing required field 'static.name'"))?,
+        type_expr: type_expr.ok_or_else(|| invalid("missing required field 'static.type'"))?,
+        access,
+        value: value_str.ok_or_else(|| invalid("missing required field 'static.value'"))?,
+    })
+}
+
 fn parse_output(pairs: &[(String, Value)]) -> Result<Output> {
     let mut type_expr = None;
     let mut formula = None;
@@ -78,12 +113,24 @@ pub fn parse_module(source: &str) -> Result<Module> {
     let doctype = required_text(pairs, "doctype")?;
     let name = required_text(pairs, "name")?;
 
+    let mut statics = Vec::new();
     let mut inputs = Vec::new();
     let mut output = None;
 
     for (key, value) in pairs {
         match key.as_str() {
             "doctype" | "name" => {}
+            "static" => {
+                let items = value
+                    .as_list()
+                    .ok_or_else(|| invalid("field 'static' must be a list"))?;
+                for item in items {
+                    let item_pairs = item
+                        .as_dict()
+                        .ok_or_else(|| invalid("each static property must be a dictionary"))?;
+                    statics.push(parse_static(item_pairs)?);
+                }
+            }
             "inputs" => {
                 let items = value
                     .as_list()
@@ -110,6 +157,7 @@ pub fn parse_module(source: &str) -> Result<Module> {
     Ok(Module {
         doctype,
         name,
+        statics,
         inputs,
         output,
     })

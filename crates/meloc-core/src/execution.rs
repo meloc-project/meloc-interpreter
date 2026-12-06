@@ -3,7 +3,7 @@
 use crate::error::{MelocDiagnostic, Result};
 use crate::formula::{EvalContext, evaluate_formula};
 use crate::model::Module;
-use crate::validation::validate_module;
+use crate::validation::{resolve_statics, validate_module};
 use crate::value::RuntimeValue;
 use std::collections::BTreeMap;
 
@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 pub struct ExecutionResult {
     pub output: Option<RuntimeValue>,
     pub inputs: BTreeMap<String, RuntimeValue>,
+    pub statics: BTreeMap<String, RuntimeValue>,
 }
 
 pub fn execute_module(
@@ -18,15 +19,16 @@ pub fn execute_module(
     provided: &BTreeMap<String, String>,
 ) -> Result<ExecutionResult> {
     validate_module(module)?;
+    let statics = resolve_statics(module)?;
 
     let mut resolved: BTreeMap<String, RuntimeValue> = BTreeMap::new();
 
     for input in &module.inputs {
         if let Some(raw) = provided.get(&input.name) {
-            let value = parse_input_value(&input.type_expr, raw)?;
+            let value = parse_input_value(&input.type_expr, raw, &statics)?;
             resolved.insert(input.name.clone(), value);
         } else if let Some(default_formula) = &input.default_value {
-            let ctx = EvalContext::new(resolved.clone());
+            let ctx = EvalContext::with_statics(resolved.clone(), statics.clone());
             let value = evaluate_formula(default_formula, &ctx)?;
             resolved.insert(input.name.clone(), value);
         } else if is_optional_type(&input.type_expr) {
@@ -44,7 +46,7 @@ pub fn execute_module(
     }
 
     let output = if let Some(output) = &module.output {
-        let ctx = EvalContext::new(resolved.clone());
+        let ctx = EvalContext::with_statics(resolved.clone(), statics.clone());
         let value = evaluate_formula(&output.formula, &ctx)?;
         if !crate::validation::value_matches_type(&value, &output.type_expr) {
             if let Some(detail) = crate::validation::list_item_mismatch(&value, &output.type_expr) {
@@ -64,6 +66,7 @@ pub fn execute_module(
     Ok(ExecutionResult {
         output,
         inputs: resolved,
+        statics,
     })
 }
 
@@ -71,8 +74,12 @@ fn is_optional_type(type_expr: &str) -> bool {
     type_expr.trim().ends_with('?')
 }
 
-fn parse_input_value(type_expr: &str, raw: &str) -> Result<RuntimeValue> {
-    let ctx = EvalContext::new(std::collections::BTreeMap::new());
+fn parse_input_value(
+    type_expr: &str,
+    raw: &str,
+    statics: &BTreeMap<String, RuntimeValue>,
+) -> Result<RuntimeValue> {
+    let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone());
     let value = evaluate_formula(raw, &ctx).map_err(|_| {
         MelocDiagnostic::invalid_input(format!("invalid value for type '{type_expr}': '{raw}'"))
     })?;

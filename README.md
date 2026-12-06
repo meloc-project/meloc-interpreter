@@ -2,7 +2,7 @@
 
 The official Rust interpreter for the [Meloc](https://github.com/meloc-project/meloc) specification. It validates and executes self-contained declarative software modules.
 
-MVP scope: a `.meloc` module receives inputs and produces one output. `static`, `data`, `derived`, operations, actions, `selects` and mutation are not implemented yet.
+MVP scope: a `.meloc` module receives inputs and produces one output. Immutable `static` properties are supported; `data`, `derived`, operations, actions, `selects` and mutation are not implemented yet.
 
 ## Build
 

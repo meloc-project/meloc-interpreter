@@ -10,6 +10,33 @@ pub struct Input {
     pub default_value: Option<String>,
 }
 
+/// Access rule for static properties.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StaticAccess {
+    Open,
+    Private,
+}
+
+impl StaticAccess {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            StaticAccess::Open => "open",
+            StaticAccess::Private => "private",
+        }
+    }
+}
+
+/// An immutable static property declared inside a module.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Static {
+    pub name: String,
+    /// Raw type expression as written in the document.
+    pub type_expr: String,
+    pub access: StaticAccess,
+    /// Raw formula expression used to compute the static value.
+    pub value: String,
+}
+
 /// A module output declaration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Output {
@@ -24,6 +51,7 @@ pub struct Output {
 pub struct Module {
     pub doctype: String,
     pub name: String,
+    pub statics: Vec<Static>,
     pub inputs: Vec<Input>,
     pub output: Option<Output>,
 }

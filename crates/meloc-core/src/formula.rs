@@ -71,12 +71,20 @@ enum BinOp {
 #[derive(Clone)]
 pub struct EvalContext {
     pub inputs: BTreeMap<String, RuntimeValue>,
+    pub statics: BTreeMap<String, RuntimeValue>,
     pub it: Option<RuntimeValue>,
 }
 
 impl EvalContext {
     pub fn new(inputs: BTreeMap<String, RuntimeValue>) -> Self {
-        Self { inputs, it: None }
+        Self { inputs, statics: BTreeMap::new(), it: None }
+    }
+
+    pub fn with_statics(
+        inputs: BTreeMap<String, RuntimeValue>,
+        statics: BTreeMap<String, RuntimeValue>,
+    ) -> Self {
+        Self { inputs, statics, it: None }
     }
 }
 
@@ -102,6 +110,13 @@ pub fn evaluate_formula_with_explain(source: &str, ctx: &EvalContext) -> Result<
     } else {
         for (name, value) in &ctx.inputs {
             trace.push(format!("context.input.{name}: {}", value.to_meloc()));
+        }
+    }
+    if ctx.statics.is_empty() {
+        trace.push("context.statics: <empty>".to_string());
+    } else {
+        for (name, value) in &ctx.statics {
+            trace.push(format!("context.static.{name}: {}", value.to_meloc()));
         }
     }
     trace.push(format!("ast: {expr:?}"));
@@ -650,6 +665,7 @@ fn eval(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
             } else {
                 ctx.inputs
                     .get(name)
+                    .or_else(|| ctx.statics.get(name))
                     .cloned()
                     .ok_or_else(|| MelocDiagnostic::invalid_module(format!("unknown property '{name}'")))
             }

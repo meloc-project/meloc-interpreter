@@ -3,15 +3,57 @@
 use crate::error::{MelocDiagnostic, Result};
 use crate::formula::{evaluate_formula, EvalContext};
 use crate::model::Module;
+use std::collections::BTreeMap;
 use crate::value::RuntimeValue;
 
 const RESERVED_WORDS: &[&str] = &[
     "and", "else", "if", "it", "no", "none", "not", "or", "some", "then", "yes",
 ];
 
+pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
+    let mut statics = BTreeMap::new();
+    for property in &module.statics {
+        let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone());
+        let value = evaluate_formula(&property.value, &ctx).map_err(|_| {
+            MelocDiagnostic::invalid_module(format!(
+                "static '{}': invalid value formula '{}'",
+                property.name, property.value
+            ))
+        })?;
+        if !value_matches_type(&value, &property.type_expr) {
+            let actual = runtime_type_name(&value);
+            return Err(MelocDiagnostic::type_mismatch(format!(
+                "static '{}': value '{}' is type [{actual}], but '{}' was expected",
+                property.name, property.value, property.type_expr
+            )));
+        }
+        statics.insert(property.name.clone(), value);
+    }
+    Ok(statics)
+}
+
 pub fn validate_module(module: &Module) -> Result<()> {
     validate_doctype(&module.doctype)?;
     validate_safe_name(&module.name, "module name")?;
+
+    let mut property_names = std::collections::BTreeSet::new();
+    for property in &module.statics {
+        validate_safe_name(&property.name, "static name")?;
+        if !property_names.insert(property.name.clone()) {
+            return Err(MelocDiagnostic::invalid_module(format!(
+                "duplicate property name '{}'",
+                property.name
+            )));
+        }
+        validate_type_expr(&property.type_expr)?;
+        if property.value.trim().is_empty() {
+            return Err(MelocDiagnostic::invalid_module(
+                "static value must not be empty",
+            ));
+        }
+    }
+
+    let statics = resolve_statics(module)?;
 
     let mut input_names = std::collections::BTreeSet::new();
     for input in &module.inputs {
@@ -19,6 +61,12 @@ pub fn validate_module(module: &Module) -> Result<()> {
         if !input_names.insert(input.name.clone()) {
             return Err(MelocDiagnostic::invalid_module(format!(
                 "duplicate input name '{}'",
+                input.name
+            )));
+        }
+        if !property_names.insert(input.name.clone()) {
+            return Err(MelocDiagnostic::invalid_module(format!(
+                "property name '{}' is already used by a static",
                 input.name
             )));
         }
@@ -36,7 +84,7 @@ pub fn validate_module(module: &Module) -> Result<()> {
                         "default-value is not allowed for a non-optional type",
                     ));
                 }
-                validate_default_value_type(&input.name, &input.type_expr, default_value)?;
+                validate_default_value_type(&input.name, &input.type_expr, default_value, &statics)?;
             }
             None => {
                 if optional {
@@ -92,8 +140,13 @@ fn is_semver(version: &str) -> bool {
         .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
 }
 
-fn validate_default_value_type(name: &str, type_expr: &str, default_value: &str) -> Result<()> {
-    let ctx = EvalContext::new(std::collections::BTreeMap::new());
+fn validate_default_value_type(
+    name: &str,
+    type_expr: &str,
+    default_value: &str,
+    statics: &BTreeMap<String, RuntimeValue>,
+) -> Result<()> {
+    let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone());
     let value = evaluate_formula(default_value, &ctx).map_err(|_| {
         MelocDiagnostic::invalid_module(format!(
             "input '{name}': invalid default-value formula '{default_value}'"
