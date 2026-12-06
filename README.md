@@ -32,7 +32,7 @@ Run `meloc --help` for the full help, or `meloc -h` for a short summary. The nat
 
 ### Arguments
 
-- `<FILE>`: path to the `.meloc` module to execute. The document is parsed as NestedText and `doctype` must be its first field.
+- `<FILE>`: path to the `.meloc` module to execute, or `-` to read the module source from stdin. The document is parsed as NestedText and `doctype` must be its first field.
 - `-e`, `--eval <FORMULA>`: evaluate a formula directly, without a module file.
 - `--input <NAME=VALUE>`: provide a module input. Repeat the option once per input. Requires `<FILE>`.
 
@@ -67,7 +67,7 @@ meloc hello.meloc --input ratio=0.3...
 meloc -e "2.divide(3)"
 # 0.6...
 
-# REPL: no arguments, no stored variables.
+# REPL: only formula evaluation. No arguments, no stored data.
 meloc
 meloc> 2.add(3)
 5
