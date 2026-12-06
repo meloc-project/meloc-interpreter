@@ -114,8 +114,3 @@ pub fn parse_module(source: &str) -> Result<Module> {
         output,
     })
 }
-
-pub fn load_module(path: &std::path::Path) -> Result<Module> {
-    let source = std::fs::read_to_string(path)?;
-    parse_module(&source)
-}
