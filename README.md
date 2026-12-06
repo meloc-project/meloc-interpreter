@@ -118,7 +118,8 @@ Success exits with code `0`. Errors are written to stderr and exit with code `1`
 - `Invalid input`
 - `Type mismatch`
 - `Nested text parse error`
-- `IO error`
+
+IO errors are reported by the CLI, which reads files; the core is runtime-agnostic and only receives module source text.
 
 Diagnostics may include `note`, `help` and source `span` information. NestedText errors already carry line and column; Meloc formula spans are still being added.
 
@@ -130,7 +131,24 @@ cargo test
 
 Tests cover reading, validation, type expressions, execution, native properties/functions, diagnostics, CLI behavior and `to_meloc` roundtrip.
 
+## WebAssembly
+
+Build the WASM bindings with:
+
+```bash
+cargo build -p meloc-wasm --target wasm32-unknown-unknown --release
+```
+
+The crate exposes:
+
+- `parseModule(source: string): WasmModule`
+- `evaluate(formula: string): string`
+- `WasmModule.execute(inputs?: Record<string, string>): string`
+
+Input values are Meloc expression strings, so text values need embedded quotes, e.g. `{ person: '"Ada"' }`.
+
 ## Project layout
 
 - `crates/meloc-core`: parser, validation, execution engine and runtime values.
 - `crates/meloc-cli`: console implementation (`meloc`).
+- `crates/meloc-wasm`: WebAssembly bindings.

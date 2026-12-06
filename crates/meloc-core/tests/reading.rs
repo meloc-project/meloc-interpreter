@@ -1,5 +1,4 @@
-use meloc_core::{parse_module, load_module};
-use std::path::PathBuf;
+use meloc_core::parse_module;
 
 const HELLO: &str = r#"doctype: meloc@0.0.0/module
 name: hello
@@ -38,12 +37,4 @@ fn rejects_missing_doctype() {
 fn rejects_unknown_field() {
     let src = "doctype: meloc@0.0.0/module\nname: hello\nfoo: bar\n";
     assert!(parse_module(src).is_err());
-}
-
-#[test]
-fn loads_hello_file() {
-    let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    path.push("../../hello.meloc");
-    let module = load_module(&path).expect("hello.meloc should load");
-    assert_eq!(module.name, "hello");
 }

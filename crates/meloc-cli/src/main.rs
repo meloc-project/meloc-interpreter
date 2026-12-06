@@ -1,9 +1,10 @@
 use clap::{CommandFactory, FromArgMatches, Parser};
 use meloc_core::{
-    evaluate_formula, execute_module, load_module, render_native_help, validate_module,
+    evaluate_formula, execute_module, parse_module, render_native_help, validate_module,
     EvalContext, ExecutionResult,
 };
 use std::collections::BTreeMap;
+use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
@@ -59,8 +60,9 @@ Input value rules:
 Output and diagnostics:
   The output is printed to stdout in Meloc form: "text", yes/no, numbers,
   none/some, or list(...). Diagnostics go to stderr and exit with code 1.
-  Diagnostic kinds include Invalid module, Missing input, Unknown input,
-  Invalid input, Type mismatch, Nested text parse error and IO error.
+  Core diagnostic kinds include Invalid module, Missing input, Unknown input,
+  Invalid input, Type mismatch and Nested text parse error. IO errors are
+  reported by the CLI, which is the component that reads files.
 
 Notes:
   - `-e` and the REPL use an empty context: no properties and no stored variables.
@@ -209,7 +211,15 @@ fn run_file(path: &std::path::Path, raw_inputs: &[String]) {
         }
     };
 
-    let module = match load_module(path) {
+    let source = match fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(err) => {
+            eprintln!("error: IO error: {err}");
+            std::process::exit(1);
+        }
+    };
+
+    let module = match parse_module(&source) {
         Ok(m) => m,
         Err(err) => {
             eprintln!("error: {err}");
