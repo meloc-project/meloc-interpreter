@@ -22,8 +22,8 @@ File execution pipeline:
   4. Evaluate the output formula with exact rational arithmetic.
   5. Print the value in Meloc syntax.
 
-The MVP supports only inputs and output. Static properties, data, derived properties,
-operations, actions, selects and mutation are not implemented yet.
+The MVP supports inputs, immutable `static` properties and output. `data`, derived
+properties, operations, actions, selects and mutation are not implemented yet.
 "#;
 
 const AFTER_LONG_HELP: &str = r#"
@@ -337,6 +337,9 @@ fn load_batch_cases(path: &std::path::Path) -> Result<Vec<BTreeMap<String, Strin
 fn print_explain_file(module: &Module, result: &ExecutionResult, formula: Option<&str>, output_type: Option<&str>) {
     println!("module.name: {}", module.name);
     println!("module.doctype: {}", module.doctype);
+    for (name, value) in &result.statics {
+        println!("context.static.{name}: {}", value.to_meloc());
+    }
     for (name, value) in &result.inputs {
         println!("context.input.{name}: {}", value.to_meloc());
     }
@@ -436,6 +439,13 @@ fn run_info(path: &std::path::Path) {
     println!("name: {}", module.name);
     println!("doctype: {}", module.doctype);
     println!("version: <unspecified>");
+    println!("statics.count: {}", module.statics.len());
+    for (index, property) in module.statics.iter().enumerate() {
+        println!("static.{index}.name: {}", property.name);
+        println!("static.{index}.type: {}", property.type_expr);
+        println!("static.{index}.access: {}", property.access.as_str());
+        println!("static.{index}.value: {}", property.value);
+    }
     println!("inputs.count: {}", module.inputs.len());
     for (index, input) in module.inputs.iter().enumerate() {
         println!("input.{index}.name: {}", input.name);
