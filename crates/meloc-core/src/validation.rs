@@ -1,10 +1,10 @@
 //! Validation for Meloc modules (MVP scope).
 
 use crate::error::{MelocDiagnostic, Result};
-use crate::formula::{evaluate_formula, EvalContext};
+use crate::formula::{EvalContext, evaluate_formula};
 use crate::model::Module;
-use std::collections::BTreeMap;
 use crate::value::RuntimeValue;
+use std::collections::BTreeMap;
 
 const RESERVED_WORDS: &[&str] = &[
     "and", "else", "if", "it", "no", "none", "not", "or", "some", "then", "yes",
@@ -84,7 +84,12 @@ pub fn validate_module(module: &Module) -> Result<()> {
                         "default-value is not allowed for a non-optional type",
                     ));
                 }
-                validate_default_value_type(&input.name, &input.type_expr, default_value, &statics)?;
+                validate_default_value_type(
+                    &input.name,
+                    &input.type_expr,
+                    default_value,
+                    &statics,
+                )?;
             }
             None => {
                 if optional {
@@ -103,6 +108,7 @@ pub fn validate_module(module: &Module) -> Result<()> {
                 "output formula must not be empty",
             ));
         }
+        crate::formula::check_formula(&output.formula)?;
     }
 
     Ok(())
@@ -233,7 +239,10 @@ pub fn validate_safe_name(name: &str, context: &str) -> Result<()> {
             "invalid {context} '{name}': length must be between 1 and 64"
         )));
     }
-    if !name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+    if !name
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    {
         return Err(MelocDiagnostic::invalid_module(format!(
             "invalid {context} '{name}': only lowercase letters, digits and hyphens are allowed"
         )));
@@ -266,7 +275,9 @@ pub fn validate_safe_name(name: &str, context: &str) -> Result<()> {
 pub fn validate_type_expr(expr: &str) -> Result<()> {
     let expr = expr.trim();
     if expr.is_empty() {
-        return Err(MelocDiagnostic::invalid_module("type expression must not be empty"));
+        return Err(MelocDiagnostic::invalid_module(
+            "type expression must not be empty",
+        ));
     }
     let mut parser = TypeParser::new(expr);
     parser.parse_type()?;
@@ -311,9 +322,7 @@ impl<'a> TypeParser<'a> {
             self.pos += 1;
             self.parse_type()?;
             if self.peek() != Some(')') {
-                return Err(MelocDiagnostic::invalid_module(
-                    "unterminated list type",
-                ));
+                return Err(MelocDiagnostic::invalid_module("unterminated list type"));
             }
             self.pos += 1;
             Ok(())
@@ -334,7 +343,7 @@ impl<'a> TypeParser<'a> {
         if self.input[self.pos..].starts_with(keyword) {
             let next = self.input.as_bytes().get(self.pos + keyword.len()).copied();
             // ensure keyword boundary
-            if next.map_or(true, |b| !(b.is_ascii_alphanumeric() || b == b'-')) {
+            if next.is_none_or(|b| !(b.is_ascii_alphanumeric() || b == b'-')) {
                 self.pos += keyword.len();
                 return true;
             }

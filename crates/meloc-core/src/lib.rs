@@ -10,10 +10,10 @@ pub mod validation;
 pub mod value;
 
 pub use error::{DiagnosticKind, MelocDiagnostic, Result, Span};
-pub use execution::{execute_module, ExecutionResult};
-pub use formula::{evaluate_formula, evaluate_formula_with_explain, EvalContext, Evaluation};
+pub use execution::{ExecutionResult, execute_module};
+pub use formula::{EvalContext, Evaluation, evaluate_formula, evaluate_formula_with_explain};
 pub use model::{Input, Module, Output, Static, StaticAccess};
-pub use native::{render_native_help, NativeDef, NativeKind, NATIVES};
+pub use native::{NATIVES, NativeDef, NativeKind, render_native_help};
 pub use reader::parse_module;
 pub use validation::validate_module;
 pub use value::RuntimeValue;

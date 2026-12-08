@@ -51,10 +51,24 @@ inputs:
 
 #[test]
 fn validates_type_expressions() {
-    for expr in ["text", "text?", "number", "list(text)", "list(list(number?)?)?"] {
+    for expr in [
+        "text",
+        "text?",
+        "number",
+        "list(text)",
+        "list(list(number?)?)?",
+    ] {
         validation::validate_type_expr(expr).unwrap();
     }
-    for expr in ["", "foo", "list", "list()", "text ?", "list(text", "number?extra"] {
+    for expr in [
+        "",
+        "foo",
+        "list",
+        "list()",
+        "text ?",
+        "list(text",
+        "number?extra",
+    ] {
         assert!(validation::validate_type_expr(expr).is_err(), "{expr}");
     }
 }
@@ -101,7 +115,16 @@ inputs:
 
 #[test]
 fn optional_assertion_rejects_non_assertion_default() {
-    for bad in ["1", "0", "\"yes\"", "\"no\"", "true", "false", "world", "\"world\""] {
+    for bad in [
+        "1",
+        "0",
+        "\"yes\"",
+        "\"no\"",
+        "true",
+        "false",
+        "world",
+        "\"world\"",
+    ] {
         let src = format!(
             r#"doctype: meloc@0.0.0/module
 name: hello

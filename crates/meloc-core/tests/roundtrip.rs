@@ -1,4 +1,4 @@
-use meloc_core::{evaluate_formula, EvalContext, RuntimeValue};
+use meloc_core::{EvalContext, RuntimeValue, evaluate_formula};
 use std::collections::BTreeMap;
 
 fn roundtrip(value: RuntimeValue) {
@@ -61,18 +61,40 @@ fn list_roundtrip() {
 #[test]
 fn repeating_decimal_roundtrip_and_canonicalization() {
     let ctx = EvalContext::new(BTreeMap::new());
-    for source in ["0.3...", "0.33...", "0.333...", "3.3...", "0.142857...", "-0.3..."] {
+    for source in [
+        "0.3...",
+        "0.33...",
+        "0.333...",
+        "3.3...",
+        "0.142857...",
+        "-0.3...",
+    ] {
         let value = evaluate_formula(source, &ctx).unwrap();
         roundtrip(value);
     }
-    assert_eq!(evaluate_formula("0.33...", &ctx).unwrap().to_meloc(), "0.3...");
+    assert_eq!(
+        evaluate_formula("0.33...", &ctx).unwrap().to_meloc(),
+        "0.3..."
+    );
     assert_eq!(evaluate_formula("0.9...", &ctx).unwrap().to_meloc(), "1");
     assert_eq!(evaluate_formula("0.09...", &ctx).unwrap().to_meloc(), "0.1");
-    assert_eq!(evaluate_formula("0.099...", &ctx).unwrap().to_meloc(), "0.1");
-    assert_eq!(evaluate_formula("0.0909...", &ctx).unwrap().to_meloc(), "0.09...");
-    assert_eq!(evaluate_formula("0.109...", &ctx).unwrap().to_meloc(), "0.11");
+    assert_eq!(
+        evaluate_formula("0.099...", &ctx).unwrap().to_meloc(),
+        "0.1"
+    );
+    assert_eq!(
+        evaluate_formula("0.0909...", &ctx).unwrap().to_meloc(),
+        "0.09..."
+    );
+    assert_eq!(
+        evaluate_formula("0.109...", &ctx).unwrap().to_meloc(),
+        "0.11"
+    );
     assert_eq!(evaluate_formula("0.0...", &ctx).unwrap().to_meloc(), "0");
-    assert_eq!(evaluate_formula("0.16...", &ctx).unwrap().to_meloc(), "0.16...");
+    assert_eq!(
+        evaluate_formula("0.16...", &ctx).unwrap().to_meloc(),
+        "0.16..."
+    );
 }
 
 #[test]
@@ -88,7 +110,13 @@ fn to_meloc_output_snapshot() {
         (RuntimeValue::Assertion(false), "no"),
         (RuntimeValue::Text("no".into()), "\"no\""),
         (RuntimeValue::Text("a \"b\"".into()), "\"a \\\"b\\\"\""),
-        (RuntimeValue::List(vec![RuntimeValue::Text("a".into()), RuntimeValue::Text("b".into())]), "list(\"a\", \"b\")"),
+        (
+            RuntimeValue::List(vec![
+                RuntimeValue::Text("a".into()),
+                RuntimeValue::Text("b".into()),
+            ]),
+            "list(\"a\", \"b\")",
+        ),
         (RuntimeValue::None, "none"),
         (RuntimeValue::Some, "some"),
     ];

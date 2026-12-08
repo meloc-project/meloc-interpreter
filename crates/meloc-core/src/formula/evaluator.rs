@@ -1,0 +1,415 @@
+//! Expression evaluator for Meloc formulas.
+
+use crate::error::{MelocDiagnostic, Result};
+use crate::value::RuntimeValue;
+use num_rational::BigRational;
+use std::collections::BTreeMap;
+use std::str::FromStr;
+
+use super::native::{attribute, call_method, is_homogeneous_list};
+use super::parser::{BinOp, Expr, parse_formula};
+
+#[derive(Clone)]
+pub struct EvalContext {
+    pub inputs: BTreeMap<String, RuntimeValue>,
+    pub statics: BTreeMap<String, RuntimeValue>,
+    pub it: Option<RuntimeValue>,
+}
+
+impl EvalContext {
+    pub fn new(inputs: BTreeMap<String, RuntimeValue>) -> Self {
+        Self {
+            inputs,
+            statics: BTreeMap::new(),
+            it: None,
+        }
+    }
+
+    pub fn with_statics(
+        inputs: BTreeMap<String, RuntimeValue>,
+        statics: BTreeMap<String, RuntimeValue>,
+    ) -> Self {
+        Self {
+            inputs,
+            statics,
+            it: None,
+        }
+    }
+}
+
+pub fn check_formula(source: &str) -> Result<()> {
+    let _ = parse_formula(source)?;
+    Ok(())
+}
+
+pub fn evaluate_formula(source: &str, ctx: &EvalContext) -> Result<RuntimeValue> {
+    let expr = parse_formula(source)?;
+    eval(&expr, ctx)
+}
+
+/// A minimal evaluation explanation: formula, context, AST and result.
+#[derive(Debug, Clone)]
+pub struct Evaluation {
+    pub value: RuntimeValue,
+    pub trace: Vec<String>,
+}
+
+/// Parse and evaluate a formula, collecting a minimal `--explain` trace.
+pub fn evaluate_formula_with_explain(source: &str, ctx: &EvalContext) -> Result<Evaluation> {
+    let expr = parse_formula(source)?;
+    let mut trace = Vec::new();
+    trace.push(format!("formula: {source}"));
+    if ctx.inputs.is_empty() {
+        trace.push("context.inputs: <empty>".to_string());
+    } else {
+        for (name, value) in &ctx.inputs {
+            trace.push(format!("context.input.{name}: {}", value.to_meloc()));
+        }
+    }
+    if ctx.statics.is_empty() {
+        trace.push("context.statics: <empty>".to_string());
+    } else {
+        for (name, value) in &ctx.statics {
+            trace.push(format!("context.static.{name}: {}", value.to_meloc()));
+        }
+    }
+    trace.push(format!("ast: {expr:?}"));
+    let value = eval(&expr, ctx)?;
+    trace.push(format!("result: {}", value.to_meloc()));
+    Ok(Evaluation { value, trace })
+}
+
+pub(crate) fn eval(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
+    match expr {
+        Expr::Literal(v) => {
+            if let RuntimeValue::Text(s) = v {
+                // interpolation
+                interpolate_text(s, ctx)
+            } else {
+                Ok(v.clone())
+            }
+        }
+        Expr::Property(name) => {
+            if name == "it" {
+                ctx.it
+                    .clone()
+                    .ok_or_else(|| MelocDiagnostic::invalid_module("'it' is not available here"))
+            } else {
+                ctx.inputs
+                    .get(name)
+                    .or_else(|| ctx.statics.get(name))
+                    .cloned()
+                    .ok_or_else(|| {
+                        MelocDiagnostic::invalid_module(format!("unknown property '{name}'"))
+                    })
+            }
+        }
+        Expr::PropertyAccess { base, name } => {
+            let base_val = eval(base, ctx)?;
+            attribute(&base_val, name)
+        }
+        Expr::MethodCall {
+            base,
+            name,
+            args,
+            mutate,
+        } => {
+            let base_val = eval(base, ctx)?;
+            call_method(&base_val, name, args, ctx, *mutate)
+        }
+        Expr::ListConstructor(items) => {
+            let mut values = Vec::new();
+            for item in items {
+                values.push(eval(item, ctx)?);
+            }
+            if !is_homogeneous_list(&values) {
+                return Err(MelocDiagnostic::type_mismatch(
+                    "list constructor cannot create a multi-type list",
+                ));
+            }
+            Ok(RuntimeValue::List(values))
+        }
+        Expr::If {
+            cond,
+            then_branch,
+            else_branch,
+        } => {
+            let cond_val = eval(cond, ctx)?;
+            let is_true = match cond_val {
+                RuntimeValue::Assertion(v) => v,
+                RuntimeValue::None => false,
+                _ => true,
+            };
+            if is_true {
+                eval(then_branch, ctx)
+            } else {
+                eval(else_branch, ctx)
+            }
+        }
+        Expr::Binary { op, left, right } => {
+            let l = eval(left, ctx)?;
+            let r = eval(right, ctx)?;
+            apply_binary(*op, l, r)
+        }
+        Expr::Not(inner) => {
+            let v = eval(inner, ctx)?;
+            match v {
+                RuntimeValue::Assertion(b) => Ok(RuntimeValue::Assertion(!b)),
+                _ => Err(MelocDiagnostic::invalid_module("not requires an assertion")),
+            }
+        }
+    }
+}
+
+fn interpolate_text(text: &str, ctx: &EvalContext) -> Result<RuntimeValue> {
+    let mut result = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '{' {
+            let mut inner = String::new();
+            let mut found = false;
+            for c2 in chars.by_ref() {
+                if c2 == '}' {
+                    found = true;
+                    break;
+                }
+                inner.push(c2);
+            }
+            if !found {
+                return Err(MelocDiagnostic::invalid_module(
+                    "unterminated interpolation in text",
+                ));
+            }
+            let value = evaluate_formula(inner.trim(), ctx)?;
+            result.push_str(&value.to_text());
+        } else {
+            result.push(c);
+        }
+    }
+    Ok(RuntimeValue::Text(result))
+}
+
+fn apply_binary(op: BinOp, l: RuntimeValue, r: RuntimeValue) -> Result<RuntimeValue> {
+    match op {
+        BinOp::And => {
+            let lb = match l {
+                RuntimeValue::Assertion(v) => v,
+                _ => return Err(MelocDiagnostic::invalid_module("and requires assertions")),
+            };
+            let rb = match r {
+                RuntimeValue::Assertion(v) => v,
+                _ => return Err(MelocDiagnostic::invalid_module("and requires assertions")),
+            };
+            Ok(RuntimeValue::Assertion(lb && rb))
+        }
+        BinOp::Or => {
+            let lb = match l {
+                RuntimeValue::Assertion(v) => v,
+                _ => return Err(MelocDiagnostic::invalid_module("or requires assertions")),
+            };
+            let rb = match r {
+                RuntimeValue::Assertion(v) => v,
+                _ => return Err(MelocDiagnostic::invalid_module("or requires assertions")),
+            };
+            Ok(RuntimeValue::Assertion(lb || rb))
+        }
+        BinOp::Equals => Ok(RuntimeValue::Assertion(values_equal(&l, &r))),
+        BinOp::NotEquals => Ok(RuntimeValue::Assertion(!values_equal(&l, &r))),
+        BinOp::Gt | BinOp::Gte | BinOp::Lt | BinOp::Lte => {
+            let ln = match l {
+                RuntimeValue::Number(v) => v,
+                _ => {
+                    return Err(MelocDiagnostic::invalid_module(
+                        "comparison requires numbers",
+                    ));
+                }
+            };
+            let rn = match r {
+                RuntimeValue::Number(v) => v,
+                _ => {
+                    return Err(MelocDiagnostic::invalid_module(
+                        "comparison requires numbers",
+                    ));
+                }
+            };
+            let result = match op {
+                BinOp::Gt => ln > rn,
+                BinOp::Gte => ln >= rn,
+                BinOp::Lt => ln < rn,
+                BinOp::Lte => ln <= rn,
+                _ => false,
+            };
+            Ok(RuntimeValue::Assertion(result))
+        }
+    }
+}
+
+pub(crate) fn values_equal(l: &RuntimeValue, r: &RuntimeValue) -> bool {
+    match (l, r) {
+        (RuntimeValue::None, RuntimeValue::None) => true,
+        (RuntimeValue::Some, RuntimeValue::Some) => true,
+        (RuntimeValue::Assertion(a), RuntimeValue::Assertion(b)) => a == b,
+        (RuntimeValue::Number(a), RuntimeValue::Number(b)) => a == b,
+        (RuntimeValue::Text(a), RuntimeValue::Text(b)) => a == b,
+        (RuntimeValue::List(a), RuntimeValue::List(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| values_equal(x, y))
+        }
+        (RuntimeValue::None, _) | (_, RuntimeValue::None) => false,
+        // `some` on either side checks presence
+        (RuntimeValue::Some, _) => !matches!(r, RuntimeValue::None),
+        (_, RuntimeValue::Some) => !matches!(l, RuntimeValue::None),
+        _ => false,
+    }
+}
+
+pub(crate) fn eval_arg(
+    args: &[(Option<String>, Expr)],
+    named: &str,
+    pos: usize,
+    ctx: &EvalContext,
+) -> Result<RuntimeValue> {
+    let has_named = args.iter().any(|(n, _)| n.is_some());
+    let arg = if has_named {
+        args.iter().find(|(n, _)| n.as_deref() == Some(named))
+    } else {
+        args.get(pos)
+    }
+    .ok_or_else(|| MelocDiagnostic::invalid_module(format!("missing argument '{named}'")))?;
+    eval(&arg.1, ctx)
+}
+
+pub(crate) fn eval_optional_arg(
+    args: &[(Option<String>, Expr)],
+    named: &str,
+    pos: usize,
+    ctx: &EvalContext,
+) -> Result<Option<RuntimeValue>> {
+    let has_named = args.iter().any(|(n, _)| n.is_some());
+    let arg = if has_named {
+        args.iter().find(|(n, _)| n.as_deref() == Some(named))
+    } else {
+        args.get(pos)
+    };
+    match arg {
+        Some(arg) => Ok(Some(eval(&arg.1, ctx)?)),
+        None => Ok(None),
+    }
+}
+
+pub fn rat(n: i64) -> BigRational {
+    BigRational::new(num_bigint::BigInt::from(n), num_bigint::BigInt::from(1))
+}
+
+pub fn parse_rational(s: &str) -> Result<BigRational> {
+    let original = s.trim();
+    let invalid = || MelocDiagnostic::invalid_module(format!("invalid number '{original}'"));
+
+    // Repeating decimals: `0.3...` means 0.333..., `0.33...` the same value.
+    // Fraction syntax like `1/3` is not accepted in Meloc.
+    let (repeating, body) = match original.strip_suffix("...") {
+        Some(rest) => (true, rest),
+        None => (false, original),
+    };
+
+    let (int_part, frac_part) = match body.split_once('.') {
+        Some((a, b)) => {
+            if b.contains('.') {
+                return Err(invalid());
+            }
+            (a, b)
+        }
+        None => (body, ""),
+    };
+
+    let sign = if int_part.starts_with('-') {
+        -1i32
+    } else {
+        1i32
+    };
+    let int_digits = int_part.trim_start_matches(['+', '-']);
+    if !int_digits.chars().all(|c| c.is_ascii_digit())
+        || !frac_part.chars().all(|c| c.is_ascii_digit())
+    {
+        return Err(invalid());
+    }
+    if repeating && frac_part.is_empty() {
+        return Err(invalid());
+    }
+
+    let whole = if int_digits.is_empty() {
+        num_bigint::BigInt::from(0)
+    } else {
+        num_bigint::BigInt::from_str(int_digits).map_err(|_| invalid())?
+    };
+
+    let rational = if repeating {
+        // `0.9...`, `0.99...` => 1; `0.09...`, `0.099...` => 1/10.
+        // A non-repeating prefix before `...` is preserved. If the digits
+        // already contain a repeated block, use its shortest length.
+        let (prefix, repetend) = split_repeating_digits(frac_part);
+        let prefix_len = prefix.len();
+        let repetend_len = repetend.len();
+        let prefix_value = if prefix.is_empty() {
+            num_bigint::BigInt::from(0)
+        } else {
+            num_bigint::BigInt::from_str(prefix).map_err(|_| invalid())?
+        };
+        let repetend_value = num_bigint::BigInt::from_str(repetend).map_err(|_| invalid())?;
+        let scale = num_bigint::BigInt::from(10u32).pow(prefix_len as u32);
+        let repetend_denominator = (num_bigint::BigInt::from(10u32).pow(repetend_len as u32)
+            - num_bigint::BigInt::from(1))
+            * &scale;
+        BigRational::new(whole, num_bigint::BigInt::from(1))
+            + BigRational::new(prefix_value, scale.clone())
+            + BigRational::new(repetend_value, repetend_denominator)
+    } else if frac_part.is_empty() {
+        BigRational::new(whole, num_bigint::BigInt::from(1))
+    } else {
+        let numerator_str = format!("{int_digits}{frac_part}");
+        let numerator = num_bigint::BigInt::from_str(&numerator_str).map_err(|_| invalid())?;
+        let denominator = num_bigint::BigInt::from(10u32).pow(frac_part.len() as u32);
+        BigRational::new(numerator, denominator)
+    };
+
+    Ok(if sign < 0 { -rational } else { rational })
+}
+
+fn split_repeating_digits(frac: &str) -> (&str, &str) {
+    // Choose the shortest repetend; prefer an explicitly repeated block.
+    let len = frac.len();
+    // `not_repeated` puts already-repeated blocks first; then shortest k; then smallest prefix.
+    let mut best: Option<(bool, usize, usize)> = None;
+    for k in 1..=len {
+        for p in 0..=(len.saturating_sub(k)) {
+            let region_len = len - p;
+            if region_len < k || !region_len.is_multiple_of(k) {
+                continue;
+            }
+            let rep = &frac[p..p + k];
+            let mut matches = true;
+            let mut i = p + k;
+            while i < len {
+                if &frac[i..i + k] != rep {
+                    matches = false;
+                    break;
+                }
+                i += k;
+            }
+            if !matches {
+                continue;
+            }
+            let repeated = region_len > k;
+            let candidate = (!repeated, k, p);
+            if best.is_none() || candidate < best.unwrap() {
+                best = Some(candidate);
+            }
+        }
+    }
+    if let Some((_, k, p)) = best {
+        (&frac[..p], &frac[p..p + k])
+    } else {
+        // Fallback: repeat only the last digit after a non-repeating prefix.
+        let (prefix, last) = frac.split_at(len - 1);
+        (prefix, last)
+    }
+}
