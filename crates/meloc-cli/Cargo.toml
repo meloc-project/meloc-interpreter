@@ -15,4 +15,3 @@ path = "src/main.rs"
 [dependencies]
 meloc-core = { workspace = true }
 clap = { workspace = true }
-nested-text = { workspace = true }
