@@ -1,0 +1,17 @@
+[package]
+name = "meloc-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+description = "WebAssembly bindings for the Meloc core interpreter."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+meloc-core = { workspace = true }
+wasm-bindgen = { workspace = true }
+js-sys = { workspace = true }
