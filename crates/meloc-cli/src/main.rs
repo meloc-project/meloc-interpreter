@@ -1,7 +1,8 @@
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use meloc_core::{
-    evaluate_formula, evaluate_formula_with_explain, execute_module, parse_module, render_native_help, validate_module,
-    EvalContext, ExecutionResult, Module,
+    EvalContext, ExecutionResult, Module, StaticAccess, evaluate_formula,
+    evaluate_formula_with_explain, execute_module, parse_module, render_native_help,
+    validate_module,
 };
 use nested_text::Top;
 use std::collections::BTreeMap;
@@ -334,7 +335,12 @@ fn load_batch_cases(path: &std::path::Path) -> Result<Vec<BTreeMap<String, Strin
     Ok(cases)
 }
 
-fn print_explain_file(module: &Module, result: &ExecutionResult, formula: Option<&str>, output_type: Option<&str>) {
+fn print_explain_file(
+    module: &Module,
+    result: &ExecutionResult,
+    formula: Option<&str>,
+    output_type: Option<&str>,
+) {
     println!("module.name: {}", module.name);
     println!("module.doctype: {}", module.doctype);
     for (name, value) in &result.statics {
@@ -439,8 +445,13 @@ fn run_info(path: &std::path::Path) {
     println!("name: {}", module.name);
     println!("doctype: {}", module.doctype);
     println!("version: <unspecified>");
-    println!("statics.count: {}", module.statics.len());
-    for (index, property) in module.statics.iter().enumerate() {
+    let visible_statics: Vec<&meloc_core::Static> = module
+        .statics
+        .iter()
+        .filter(|property| property.access != StaticAccess::Private)
+        .collect();
+    println!("statics.count: {}", visible_statics.len());
+    for (index, property) in visible_statics.iter().enumerate() {
         println!("static.{index}.name: {}", property.name);
         println!("static.{index}.type: {}", property.type_expr);
         println!("static.{index}.access: {}", property.access.as_str());

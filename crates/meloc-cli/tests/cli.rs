@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::fs;
-use std::path::PathBuf;
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -10,7 +10,10 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 fn temp_meloc(name: &str, source: &str) -> PathBuf {
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let mut path = std::env::temp_dir();
-    path.push(format!("meloc-cli-test-{}-{id}-{name}.meloc", std::process::id()));
+    path.push(format!(
+        "meloc-cli-test-{}-{id}-{name}.meloc",
+        std::process::id()
+    ));
     fs::write(&path, source).unwrap();
     path
 }
@@ -117,7 +120,10 @@ fn cli_eval_formula_directly() {
 fn cli_fmt_canonical_nestedtext_stdout_and_write() {
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let mut path = std::env::temp_dir();
-    path.push(format!("meloc-cli-test-{}-{id}-fmt.meloc", std::process::id()));
+    path.push(format!(
+        "meloc-cli-test-{}-{id}-fmt.meloc",
+        std::process::id()
+    ));
     fs::write(
         &path,
         "doctype: meloc@0.0.0/module\nname: t\noutput:\n  type: text\n  formula: \"x\"\n",
@@ -229,7 +235,10 @@ fn cli_hello_default_and_input() {
 #[test]
 fn cli_text_input_must_be_meloc_text_not_number() {
     let out = run_on_source(HELLO_TEXT, &["--input", "person=4.50"]);
-    assert_failure(&out, "error: Type mismatch: value '4.50' is type [number], but 'text?' was expected\n");
+    assert_failure(
+        &out,
+        "error: Type mismatch: value '4.50' is type [number], but 'text?' was expected\n",
+    );
 }
 
 #[test]
@@ -286,7 +295,11 @@ inputs:
     );
     assert_success(&run_on_source(source, &["--input", "answer=yes"]), "yes\n");
     assert_success(&run_on_source(source, &["--input", "answer=no"]), "no\n");
-    assert!(!run_on_source(source, &["--input", "answer=true"]).status.success());
+    assert!(
+        !run_on_source(source, &["--input", "answer=true"])
+            .status
+            .success()
+    );
 }
 
 #[test]
@@ -478,7 +491,6 @@ fn cli_unknown_input_rejected() {
     assert!(stderr(&out).contains("Unknown input 'nope'"));
 }
 
-
 fn run_with_stdin(args: &[&str], stdin_data: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_meloc"))
         .args(args)
@@ -512,11 +524,177 @@ fn cli_module_from_stdin_with_input() {
 fn cli_module_from_stdin_with_batch() {
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let mut batch_path = std::env::temp_dir();
-    batch_path.push(format!("meloc-cli-test-{}-{id}-batch.nt", std::process::id()));
-    fs::write(&batch_path, "-\n    person: \"Ada\"\n-\n    person: \"Grace\"\n").unwrap();
+    batch_path.push(format!(
+        "meloc-cli-test-{}-{id}-batch.nt",
+        std::process::id()
+    ));
+    fs::write(
+        &batch_path,
+        "-\n    person: \"Ada\"\n-\n    person: \"Grace\"\n",
+    )
+    .unwrap();
     let batch_arg = batch_path.to_str().unwrap().to_string();
     let out = run_with_stdin(&["-", "--batch", &batch_arg], HELLO_TEXT);
     let _ = fs::remove_file(&batch_path);
     assert!(out.status.success(), "stderr: {}", stderr(&out));
     assert_eq!(stdout(&out), "\"Hello, Ada!\"\n\"Hello, Grace!\"\n");
+}
+
+#[test]
+fn cli_check_accepts_static_module() {
+    let source = r#"doctype: meloc@0.0.0/module
+name: t
+static:
+    -
+        name: base
+        type: number
+        value: 10
+output:
+    type: number
+    formula: base.add(1)
+"#;
+    let path = temp_meloc("check-static", source);
+    let path_arg = path.to_str().unwrap().to_string();
+    let out = Command::new(env!("CARGO_BIN_EXE_meloc"))
+        .args(["check", &path_arg])
+        .output()
+        .unwrap();
+    let _ = fs::remove_file(&path);
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert_eq!(stdout(&out), "");
+}
+
+#[test]
+fn cli_info_shows_static_properties() {
+    let source = r#"doctype: meloc@0.0.0/module
+name: t
+static:
+    -
+        name: base
+        type: number
+        value: 10
+        access: open
+output:
+    type: number
+    formula: base
+"#;
+    let path = temp_meloc("info-static", source);
+    let path_arg = path.to_str().unwrap().to_string();
+    let out = Command::new(env!("CARGO_BIN_EXE_meloc"))
+        .args(["info", &path_arg])
+        .output()
+        .unwrap();
+    let _ = fs::remove_file(&path);
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    let text = stdout(&out);
+    assert!(text.contains("statics.count: 1"));
+    assert!(text.contains("static.0.name: base"));
+    assert!(text.contains("static.0.type: number"));
+    assert!(text.contains("static.0.access: open"));
+    assert!(text.contains("static.0.value: 10"));
+}
+
+#[test]
+fn cli_fmt_preserves_static() {
+    let source = r#"doctype: meloc@0.0.0/module
+name: t
+static:
+    -
+        name: base
+        type: number
+        value: 10
+output:
+    type: number
+    formula: base
+"#;
+    let path = temp_meloc("fmt-static", source);
+    let path_arg = path.to_str().unwrap().to_string();
+    let out = Command::new(env!("CARGO_BIN_EXE_meloc"))
+        .args(["fmt", &path_arg])
+        .output()
+        .unwrap();
+    let _ = fs::remove_file(&path);
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    let text = stdout(&out);
+    assert!(text.contains("static:\n"));
+    assert!(text.contains("        name: base\n"));
+    assert!(text.contains("        value: 10\n"));
+}
+
+#[test]
+fn cli_info_does_not_expose_private_static() {
+    let source = r#"doctype: meloc@0.0.0/module
+name: t
+static:
+    -
+        name: secret
+        type: number
+        value: 10
+        access: private
+output:
+    type: number
+    formula: secret
+"#;
+    let path = temp_meloc("info-private-static", source);
+    let path_arg = path.to_str().unwrap().to_string();
+    let out = Command::new(env!("CARGO_BIN_EXE_meloc"))
+        .args(["info", &path_arg])
+        .output()
+        .unwrap();
+    let _ = fs::remove_file(&path);
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    let text = stdout(&out);
+    assert!(text.contains("statics.count: 0"));
+    assert!(!text.contains("static.0"));
+    assert!(!text.contains("value: 10"));
+}
+
+#[test]
+fn cli_check_rejects_malformed_formula() {
+    let source = r#"doctype: meloc@0.0.0/module
+name: t
+output:
+    type: number
+    formula: 1.add(2
+"#;
+    let path = temp_meloc("check-malformed", source);
+    let path_arg = path.to_str().unwrap().to_string();
+    let out = Command::new(env!("CARGO_BIN_EXE_meloc"))
+        .args(["check", &path_arg])
+        .output()
+        .unwrap();
+    let _ = fs::remove_file(&path);
+    assert!(!out.status.success());
+    assert!(stderr(&out).contains("error:"));
+}
+
+#[test]
+fn cli_complex_list_input() {
+    let source = r#"doctype: meloc@0.0.0/module
+name: t
+output:
+    type: list(list(number))
+    formula: value
+inputs:
+    -
+        name: value
+        type: list(list(number))
+"#;
+    let out = run_on_source(source, &["--input", "value=list(list(1, 2), list(3, 4))"]);
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert_eq!(stdout(&out), "list(list(1, 2), list(3, 4))\n");
+}
+
+#[test]
+fn cli_module_without_output() {
+    let source = r#"doctype: meloc@0.0.0/module
+name: t
+inputs:
+    -
+        name: x
+        type: number
+"#;
+    let out = run_on_source(source, &["--input", "x=1"]);
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert_eq!(stdout(&out), "");
 }
