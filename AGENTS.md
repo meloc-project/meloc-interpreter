@@ -110,9 +110,9 @@ These examples are not intended to define or limit Meloc’s application scope. 
 - Safe names.
 - Value types: assertion, number, text, list and none/some (?).
 - Value rules: count (lists/texts), max-value, is-natural, has-decimals (numbers), etc.
-- Formula expressions: logic (and/or/not/if/then/else), list constructors (list), property reads (.count), method calls with named arguments (.get(position: number)), and mutable reads and calls (//round, //slice(position: 1)).
-- Native properties: for numbers (.round, .to-text), texts (.trim, .to-list) and lists (.count).
-- Native methods: for numbers (.divide(by: number)), texts (.split(by: text)) and lists (.add(item: type)).
+- Formula expressions: logic (and/or/not/if/then/else), list constructors (list), property reads (.count), method calls with named arguments (.get(index: number)), and mutable reads and calls (//round, //slice(position: 1)).
+- Native properties: for numbers (.round, .as-text), texts (.trimmed, .as-list) and lists (.count).
+- Native methods: for numbers (.divide(by: number)), texts (.split(by: text)) and lists (.add(item: value)).
 - Data flow: output/inputs
 - State management: data/actions with set()
 - Calculations: derived formulas
@@ -266,6 +266,8 @@ The field `static` defines the structured info that the module holds internally,
 - `access`: optional. Admits an access control rule. The default value is `open`.
 - `value`: mandatory. Admits a formula expression.
 
+> **MVP note:** these sections keep the long-term specification, but their type and native lists have been aligned with the current interpreter. Rule fields and mutation are not implemented yet in the MVP.
+
 ### 7.OLD. Properties
 
 A property is anything inside a module with a name, so that it can be used in formula expressions. There are 6 fields that define a module’s properties: `inputs`, `static`, `data`, `derived`, `actions`, and `selects`.
@@ -282,6 +284,8 @@ All values match `some`, which is the opposite to `none` or the absence of a val
 
 You can see the detailed behavior and attributes/functions in each type’s section.
 
+The MVP interpreter validates type expressions only: rule fields are specified here but not implemented yet.
+
 ### 9.OLD. Formulas
 
 A formula is the most powerful expression in Meloc. It is used in the common fields `formula`, `default-value` and `initial-value` to indicate how a specific value should be calculated. Formulas allow:
@@ -296,9 +300,9 @@ Formulas cannot:
 
 - Return a value that doesn’t fulfill the property’s type and rules.
 
-Try not to use quotes for encapsulating YAML text scalars, for they can be mistaken as Meloc text values: `formula: "my-value.some-attribute"` is discouraged.
+In NestedText the quotes are part of the scalar, so a text literal is written directly, quotes included: `formula: "my-value.some-attribute"` is a text, while `formula: my-value.some-attribute` is a property read.
 
-When a text value is needed at the start of the expression, the **expression keyword** (`expr`) is used: `formula: expr "Hello, Meloc!"`. This keyword allows quotes survive YAML parsing for Meloc to see them. Otherwise, the parser would remove the quotes and Meloc would try to evaluate directly `Hello` and the following symbols.
+When a text value is needed at the start of the expression, write it as a quoted text: `formula: "Hello, Meloc!"`. The former **expression keyword** (`expr`) was a YAML workaround and is no longer needed.
 
 ### 10.OLD. Attributes/functions
 
@@ -330,6 +334,8 @@ Assertions provide only the following native property:
 
 The base type for numbers is specified with the keyword `number` and admits any rational number: `5`, `-3`, or `8.75`. Equality operations are allowed and are performed in the most natural sense, where `5.00 = 5` resolves `yes`.
 
+Numbers are exact rationals: arithmetic never rounds implicitly, and `1.divide(3)` keeps one third as its exact value. Fractions are not number literals; non-terminating decimals are written in canonical repeating form, where `0.3...` means 0.333..., `0.9... = 1`, and `0.09... = 0.1`.
+
 The following rule fields can be added for any number property or output:
 
 - `is-integer`: indicates that the number cannot have decimals. It is not compatible with `is-natural`. Expects a YAML boolean and the default value is `false`.
@@ -337,22 +343,24 @@ The following rule fields can be added for any number property or output:
 - `max-value`: indicates the maximum number allowed. If `is-integer` or `is-natural` is present, `max-value` must match that rule. Expects a YAML integer or float and the default value is `none`.
 - `min-value `: indicates the minimum number allowed. It can be used to restrict the number only to positive values. If `is-integer` or `is-natural` is present, `min-value` must match that rule. Expects a YAML integer or float and the default value is `none`.
 
-Numbers provide the following properties and functions:
+Numbers provide the following native properties and functions:
 
 - `absolute`: gets the absolute value of the number.
-- `add(-number number)`: performs an arithmetic addition.
-- `as-text`: converts the value into a text value (`no` -> `"no"`).
-- `divide(-number number)`: performs an arithmetic division.
+- `add(number: number)`: performs an arithmetic addition.
+- `as-text`: converts the value into a text value using the canonical Meloc number form.
+- `clamp(min: number, max: number)`: limits the number to an inclusive range; `min` cannot be greater than `max`.
+- `divide(by: number)`: performs an exact arithmetic division; division by zero is an error.
 - `is-even`: returns if the number is even. Returns an assertion.
 - `is-odd`: returns if the number is odd. Returns an assertion.
-- `modulus(-number number)`: performs an arithmetic modulus operation, i.e. retrieving the remainder from the division by the specified number.
-- `multiply(-number number)`: performs an arithmetic multiplication.
-- `power-of(-number number)`: performs an arithmetic exponentiatiom.
-- `round`: rounds the number. Standard rounding is performed to the nearest integer. Allows mutation.
-- `round-down`: rounds the number down. Allows mutation.
-- `round-to(-decimal-places number)`: rounds the number to the specified decimal places. Allows mutation.
-- `round-up`: rounds the number up. Allows mutation.
-- `subtract(-number number)`: performs an arithmetic subtraction.
+- `modulo(by: number)`: retrieves the remainder from the division by the specified number; a zero divisor is an error.
+- `multiply(number: number)`: performs an arithmetic multiplication.
+- `power(of: number)`: performs an integer exponentiation; the exponent must be a whole number.
+- `root(degree: number)`: gets the exact nth root; the degree must be a positive whole number and a non-exact root is an error.
+- `round`: rounds the number. Standard rounding is performed to the nearest integer.
+- `round-down`: rounds the number down.
+- `round-to(decimal-places: number)`: rounds the number to the specified decimal places; decimal places must be a whole number.
+- `round-up`: rounds the number up.
+- `subtract(number: number)`: performs an arithmetic subtraction.
 
 ### 13.OLD. Texts
 
@@ -364,14 +372,26 @@ The following rule fields can be added for any number property or output:
 - `max-count`: indicates that the maximum length of the text must be _n_ characters. Expects a YAML integer.
 - `min-count`: indicates that the minimum length of the text must be _n_ characters. Expects a YAML integer.
 
-Texts provide the following properties and functions:
+Texts provide the following native properties and functions:
 
-- `contains(-text text)`: checks if the text contains the exact specified text. Returns an assertion.
+- `add(text: text)`: concatenates a text at the end.
+- `as-assertion`: reads a `yes`/`no` text as an assertion; any other text is an error.
+- `as-list`: returns the list of one-character texts.
+- `as-number`: reads the text as a number; invalid text is an error.
+- `as-presence`: reads a `none`/`some` text as a presence value; any other text is an error.
+- `as-text`: returns the text itself.
+- `capitalized`: uppercases the first letter and leaves the rest unchanged.
+- `contains(text: text)`: checks if the text contains the exact specified text. Returns an assertion.
 - `count`: returns the number of characters in the text.
-- `ends-with(-text text)`: checks if the text ends with the exact specified text. Returns an assertion.
-- `join(-text text)`: joins two texts. Allows mutation.
-- `replace(-occurrence text, -replacement text)`: replaces the first occurrence of the specified text by the specified replacement. Allows mutation.
-- `starts-with(-text text)`: checks if the text starts with the exact specified text. Returns an assertion.
+- `ends-with(text: text)`: checks if the text ends with the exact specified text. Returns an assertion.
+- `lowercase`: returns the text in lowercase.
+- `replace(occurrence: text, replacement: text)`: replaces every occurrence of the specified text by the specified replacement.
+- `replace-first(occurrence: text, replacement: text)`: replaces only the first occurrence of the specified text by the specified replacement.
+- `spaces-collapsed`: collapses every run of spaces into a single space.
+- `split(by: text)`: splits the text into a list of texts.
+- `starts-with(text: text)`: checks if the text starts with the exact specified text. Returns an assertion.
+- `trimmed`: removes leading and trailing whitespace.
+- `uppercase`: returns the text in uppercase.
 
 ### 14.OLD. Lists
 
@@ -383,24 +403,32 @@ The following rule fields can be added for any list property or output:
 - `max-count`: indicates that the maximum length of the list must be _n_ items. Expects a YAML integer.
 - `min-count`: indicates that the minimum length of the list must be _n_ items. Expects a YAML integer.
 
-Texts provide the following properties and functions:
+Lists provide the following native properties and functions:
 
+- `add(item: value)`: returns a copy with the item appended; the item must match the list’s item type.
+- `as-text`: joins the items without a separator, converting non-text items.
 - `count`: returns the number of items in the list.
-- `every(it expression)`: Checks whether every item satisfies an assertion. Returns an assertion.
-- `fill(-value none/some, -count number)`: empties the list and refills it with the specified value _n_ times. Allows mutation.
-- `filter(it expression)`: returns only the items that match the assertion. Returns the same type of value as the list’s items. Allows mutation.
-- `get(-index number)`: returns the value located in the specified position. Be aware that the first position is always `1`.
+- `every(it expression)`: checks whether every item satisfies an assertion. Returns an assertion.
+- `fill(value: value, count: number)`: returns a new list with the specified value repeated _n_ times; the count must be a non-negative whole number.
+- `filter(it expression)`: returns only the items that match the assertion.
+- `get(index: number)`: returns the value located in the specified position. The first position is always `1`.
 - `has-items`: checks if the list contains items. Returns an assertion.
-- `join(-list list)`: joins two lists. Allows mutation.
-- `replace(-occurrence none/some, -replacement none/some)`: replaces the first occurrence of the specified list by the specified replacement. Allows mutation.
-- `set(-index number, -value some)`: modifies the value located in the specified position. Be aware that the first position is always `1`. Is only callable using mutation.
-- `transform(it expression)`: produces a list by transforming each item. Returns a list of any item type, but only one allowed at once. Allows mutation.
+- `join(list: list)`: concatenates two lists.
+- `join-as-text(separator: text)`: joins the text items using the separator.
+- `replace(occurrence: value, replacement: value)`: returns a copy with the first matching item replaced.
+- `reverse`: returns a copy with the items in reverse order.
+- `set(index: number, value: value)`: returns a copy with the value located in the specified position replaced. The first position is always `1`.
+- `transform(it expression)`: produces a list by transforming each item.
+
+Indices must be whole numbers, and `get`/`set` require an existing 1-based position.
 
 ### 15.OLD. None/some
 
 The special values for indicating value existence are specified with the keywords `none` and `some`, which are equal to value absence and value existence respectively: `0 = none` resolves `no` and `no = some` resolves `yes`.
 
-It is not allowed to use `some` as a return value. It is mostly useful for comparing: `friends = some` works, but `friends.set(1, some)` doesn’t work.
+`none` is only a valid value when the property’s type is optional (`?`). It is not allowed to use `some` as a concrete value: it is mostly useful for comparing, where `friends = some` checks presence, but `friends.set(1, some)` doesn’t work.
+
+`none` and `some` provide the native property `as-text`, which returns `"none"` and `"some"` respectively.
 
 ### 16.OLD. Operations
 
