@@ -1,7 +1,5 @@
 use clap::{CommandFactory, FromArgMatches, Parser};
-use meloc_core::{
-    ExecutionResult, execute_module, parse_module, render_native_help, validate_module,
-};
+use meloc_core::{ExecutionResult, execute_module, parse_module, render_native_help};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
@@ -75,10 +73,6 @@ fn run_file(path: &std::path::Path, raw_inputs: &[String]) {
         Ok(m) => m,
         Err(err) => fail(&err.to_string()),
     };
-
-    if let Err(err) = validate_module(&module) {
-        fail(&err.to_string());
-    }
 
     match execute_module(&module, &provided) {
         Ok(result) => print_result(&result),

@@ -16,7 +16,12 @@ pub struct Span {
 
 impl Span {
     pub fn new(line: Option<usize>, column: Option<usize>, snippet: Option<String>) -> Self {
-        Self { file: None, line, column, snippet }
+        Self {
+            file: None,
+            line,
+            column,
+            snippet,
+        }
     }
 
     pub fn with_file(mut self, file: impl Into<String>) -> Self {
@@ -48,7 +53,13 @@ pub struct MelocDiagnostic {
 
 impl MelocDiagnostic {
     pub fn new(kind: DiagnosticKind, message: impl Into<String>) -> Self {
-        Self { kind, message: message.into(), note: None, help: None, span: None }
+        Self {
+            kind,
+            message: message.into(),
+            note: None,
+            help: None,
+            span: None,
+        }
     }
 
     pub fn invalid_module(message: impl Into<String>) -> Self {
@@ -110,8 +121,14 @@ impl fmt::Display for MelocDiagnostic {
             if let Some(file) = &span.file {
                 write!(f, "{file}:")?;
             }
-            let line = span.line.map(|n| n.to_string()).unwrap_or_else(|| "?".to_string());
-            let col = span.column.map(|n| n.to_string()).unwrap_or_else(|| "?".to_string());
+            let line = span
+                .line
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "?".to_string());
+            let col = span
+                .column
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "?".to_string());
             write!(f, "{line}:{col}")?;
             if let Some(snippet) = &span.snippet {
                 write!(f, "\n   |\n   | {snippet}")?;
@@ -131,15 +148,13 @@ impl std::error::Error for MelocDiagnostic {}
 
 impl From<nested_text::Error> for MelocDiagnostic {
     fn from(err: nested_text::Error) -> Self {
-        let span = err
-            .lineno
-            .map(|line| {
-                Span::new(
-                    Some(line + 1),
-                    err.colno.map(|col| col + 1),
-                    err.line.clone(),
-                )
-            });
+        let span = err.lineno.map(|line| {
+            Span::new(
+                Some(line + 1),
+                err.colno.map(|col| col + 1),
+                err.line.clone(),
+            )
+        });
         let mut diag = MelocDiagnostic::nested_text(err.to_string());
         if let Some(span) = span {
             diag = diag.with_span(span);

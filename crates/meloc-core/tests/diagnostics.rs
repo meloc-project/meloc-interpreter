@@ -2,10 +2,14 @@ use meloc_core::{DiagnosticKind, MelocDiagnostic, Span};
 
 #[test]
 fn rust_style_diagnostic_note_help_span() {
-    let err = MelocDiagnostic::diagnostic(DiagnosticKind::TypeMismatch, "expected number, found text")
-        .with_note("type inferred from `list(1, \"x\")`")
-        .with_help("use `list(1.as-text, \"x\")` or `list(1, 2)`")
-        .with_span(Span::new(Some(3), Some(5), Some("list(1, \"x\")".to_string())).with_file("hello.meloc"));
+    let err =
+        MelocDiagnostic::diagnostic(DiagnosticKind::TypeMismatch, "expected number, found text")
+            .with_note("type inferred from `list(1, \"x\")`")
+            .with_help("use `list(1.as-text, \"x\")` or `list(1, 2)`")
+            .with_span(
+                Span::new(Some(3), Some(5), Some("list(1, \"x\")".to_string()))
+                    .with_file("hello.meloc"),
+            );
     let s = err.to_string();
     assert!(s.contains("Type mismatch: expected number, found text"));
     assert!(s.contains("--> hello.meloc:3:5"));

@@ -21,10 +21,16 @@ impl RuntimeValue {
             RuntimeValue::None => "none".to_string(),
             RuntimeValue::Some => "some".to_string(),
             RuntimeValue::Assertion(v) => {
-                if *v { "yes".to_string() } else { "no".to_string() }
+                if *v {
+                    "yes".to_string()
+                } else {
+                    "no".to_string()
+                }
             }
             RuntimeValue::Number(n) => rational_to_text(n),
-            RuntimeValue::Text(s) => format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")),
+            RuntimeValue::Text(s) => {
+                format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+            }
             RuntimeValue::List(items) => {
                 let inner: Vec<String> = items.iter().map(RuntimeValue::to_meloc).collect();
                 format!("list({})", inner.join(", "))

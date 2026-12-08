@@ -77,12 +77,7 @@ fn number_root() {
 
 #[test]
 fn assertion_native_properties() {
-    let cases = [
-        ("yes.as-text", "yes"),
-        ("no.as-text", "no"),
-        ("yes.as-text", "yes"),
-        ("no.as-text", "no"),
-    ];
+    let cases = [("yes.as-text", "yes"), ("no.as-text", "no")];
     for (expr, expected) in cases {
         assert_valid(expr, expected);
     }
@@ -95,7 +90,6 @@ fn number_native_properties_and_functions() {
         ("8.75.round", "9"),
         ("8.75.round-down", "8"),
         ("8.75.round-up", "9"),
-        ("8.75.as-text", "8.75"),
         ("8.75.as-text", "8.75"),
         ("2.is-even", "yes"),
         ("3.is-even", "no"),
@@ -140,7 +134,6 @@ fn text_native_properties_and_functions() {
         ("\"\".capitalized", ""),
         ("\"hi\".as-list", "list(h, i)"),
         ("\"hi\".as-text", "hi"),
-        ("\"hi\".as-text", "hi"),
         ("\"5\".as-number", "5"),
         ("\"-8.75\".as-number", "-8.75"),
         ("\"yes\".as-assertion", "yes"),
@@ -183,7 +176,8 @@ fn list_native_properties_and_functions() {
         ("list(1, 2).has-items", "yes"),
         ("list().has-items", "no"),
         ("list(1, 2).as-text", "12"),
-        ("list(1, 2).as-text", "12"),
+        ("list(1, 2).as-list", "list(1, 2)"),
+        ("list(1, 2).join-as-text(\", \")", "1, 2"),
         ("list(1, 2).add(3)", "list(1, 2, 3)"),
         ("list(1, 2).add(item: 3)", "list(1, 2, 3)"),
         ("list(1, 2).set(1, 9)", "list(9, 2)"),
@@ -205,15 +199,14 @@ fn list_native_properties_and_functions() {
     }
     assert_invalid("list(1, 2).add(\"3\")");
     assert_invalid("list(1, 2).set(1, \"x\")");
-    assert_invalid("list(1, 2).join-as-text(\",\")");
+    assert_valid("list(1, 2).join-as-text(\",\")", "1,2");
+    assert_invalid("list(1, 2).join-as-text(1)");
     assert_invalid("list(1, \"1\")");
 }
 
 #[test]
 fn none_and_some_native_properties() {
     assert_valid("none.as-text", "none");
-    assert_valid("none.as-text", "none");
-    assert_valid("some.as-text", "some");
     assert_valid("some.as-text", "some");
     assert_eq!(eval_value("none"), RuntimeValue::None);
     // `some` can be used in a formula (presence check) but not as concrete output
@@ -287,4 +280,119 @@ fn numeric_conversions_do_not_silently_become_zero() {
     assert_invalid("9.root(-1)");
     assert_invalid("9.root(99999999999999999999999999999999)");
     assert_invalid("7.modulo(0)");
+}
+
+#[test]
+fn number_power_root_and_exactness_edges() {
+    let cases = [
+        ("2.power(-1)", "0.5"),
+        ("2.power(0)", "1"),
+        ("(-2).power(3)", "-8"),
+        ("4.root(2)", "2"),
+    ];
+    for (expr, expected) in cases {
+        assert_valid(expr, expected);
+    }
+    assert_invalid("2.root(2)");
+    assert_invalid("2.root(-1)");
+    assert_invalid("2.root(0)");
+    assert_invalid("2.root(1.5)");
+}
+
+#[test]
+fn list_get_set_replace_fill_and_add_edges() {
+    assert_invalid("list(1, 2).get(0)");
+    assert_invalid("list(1, 2).get(3)");
+    assert_invalid("list(1, 2).get(-1)");
+    assert_invalid("list(1, 2).set(0, 9)");
+    assert_invalid("list(1, 2).set(3, 9)");
+    assert_invalid("list(1, 2).set(1.5, 9)");
+    assert_invalid("list(1, 2).replace(1, \"x\")");
+    assert_invalid("list(1, 2).replace(\"x\", 1)");
+    assert_valid("list(1, 2).replace(9, 3)", "list(1, 2)");
+    assert_valid("list(1, 2).replace(1, 1)", "list(1, 2)");
+    assert_valid("list().add(1)", "list(1)");
+    assert_invalid("list().fill(\"x\", -1)");
+    assert_invalid("list().fill(\"x\", 1.5)");
+    assert_valid("list().fill(\"x\", 0)", "list()");
+}
+
+#[test]
+fn nested_it_expressions_shadow_outer_it() {
+    let value = evaluate_formula(
+        "list(list(1, 2), list(3)).transform(it.transform(it.as-text))",
+        &ctx(),
+    )
+    .unwrap();
+    assert_eq!(
+        value,
+        RuntimeValue::List(vec![
+            RuntimeValue::List(vec![
+                RuntimeValue::Text("1".into()),
+                RuntimeValue::Text("2".into())
+            ]),
+            RuntimeValue::List(vec![RuntimeValue::Text("3".into())]),
+        ])
+    );
+}
+
+#[test]
+fn unicode_and_whitespace_edges() {
+    assert_valid("\"Hello, 世界 🍑\".count", "11");
+    assert_valid("\"Hello, 世界 🍑\"", "Hello, 世界 🍑"); // eval_text returns raw, not to_meloc; check value separately
+    let value = evaluate_formula(r#""Hello, 世界 🍑""#, &ctx()).unwrap();
+    assert_eq!(value.to_meloc(), "\"Hello, 世界 🍑\"");
+    assert_valid("\" \n\t hi \n\t \".trimmed", "hi");
+    assert_valid(
+        "\"   hola       que tal?    \".spaces-collapsed",
+        " hola que tal? ",
+    );
+}
+
+#[test]
+fn spaces_collapsed_collapses_any_whitespace() {
+    assert_valid(
+        "\" \n\t hola \n\t  que\ttal? \n \".spaces-collapsed",
+        " hola que tal? ",
+    );
+}
+
+#[test]
+fn replace_can_limit_count_and_aliases_work() {
+    let cases = [
+        (r#""banana".replace("a", "o")"#, "bonono"),
+        (r#""banana".replace("a", "o", 1)"#, "bonana"),
+        (
+            r#""banana".replace(occurrence: "a", replacement: "o", count: 1)"#,
+            "bonana",
+        ),
+        (
+            r#""banana".replace(occurrence: "a", replacement: "o", count: 2)"#,
+            "bonona",
+        ),
+        (
+            r#""banana".replace(occurrence: "a", replacement: "o", count: 0)"#,
+            "banana",
+        ),
+        (r#""banana".replace-first("a", "o")"#, "bonana"),
+        (r#""banana".replace-all("a", "o")"#, "bonono"),
+        ("list(1, 1, 2, 1).replace(1, 9)", "list(9, 9, 2, 9)"),
+        ("list(1, 1, 2, 1).replace(1, 9, 1)", "list(9, 1, 2, 1)"),
+        (
+            "list(1, 1, 2, 1).replace(occurrence: 1, replacement: 9, count: 2)",
+            "list(9, 9, 2, 1)",
+        ),
+        (
+            "list(1, 1, 2, 1).replace(occurrence: 1, replacement: 9, count: 0)",
+            "list(1, 1, 2, 1)",
+        ),
+        ("list(1, 1, 2, 1).replace-all(1, 9)", "list(9, 9, 2, 9)"),
+    ];
+    for (expr, expected) in cases {
+        assert_valid(expr, expected);
+    }
+    assert_invalid("\"banana\".replace(\"a\", \"o\", -1)");
+    assert_invalid("\"banana\".replace(\"a\", \"o\", 1.5)");
+    assert_invalid("list(1, 1).replace(1, 2, -1)");
+    assert_invalid("list(1, 1).replace(1, 2, 1.5)");
 }

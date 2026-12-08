@@ -2,7 +2,7 @@
 
 use crate::error::{MelocDiagnostic, Result};
 use crate::model::{Input, Module, Output, Static, StaticAccess};
-use nested_text::{loads, Top, Value};
+use nested_text::{Top, Value, loads};
 
 fn invalid(message: impl Into<String>) -> MelocDiagnostic {
     MelocDiagnostic::invalid_module(message.into())
@@ -63,7 +63,7 @@ fn parse_static(pairs: &[(String, Value)]) -> Result<Static> {
                     other => {
                         return Err(invalid(format!(
                             "invalid static access '{other}': expected 'open' or 'private'"
-                        )))
+                        )));
                     }
                 };
             }

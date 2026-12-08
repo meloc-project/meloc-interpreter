@@ -1,0 +1,11 @@
+//! Meloc formula language: lexer, parser, evaluator, native properties and functions.
+
+pub mod evaluator;
+pub mod lexer;
+pub mod native;
+pub mod parser;
+
+pub use evaluator::{
+    EvalContext, Evaluation, check_formula, evaluate_formula, evaluate_formula_with_explain,
+    parse_rational, rat,
+};

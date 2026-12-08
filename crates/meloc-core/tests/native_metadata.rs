@@ -1,6 +1,6 @@
 use meloc_core::NATIVES;
 
-const FORMULA_SOURCE: &str = include_str!("../src/formula.rs");
+const FORMULA_SOURCE: &str = include_str!("../src/formula/native.rs");
 
 #[test]
 fn every_registered_native_exists_in_runtime() {

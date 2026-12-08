@@ -1,4 +1,4 @@
-use meloc_core::{execute_module, parse_module, validate_module, StaticAccess};
+use meloc_core::{StaticAccess, execute_module, parse_module, validate_module};
 use std::collections::BTreeMap;
 
 fn module(src: &str) -> meloc_core::Module {
@@ -56,7 +56,9 @@ inputs:
         name: extra
         type: number
         # no default; not used in static evaluation
-"#.replace("        # no default; not used in static evaluation\n", "").as_str(),
+"#
+        .replace("        # no default; not used in static evaluation\n", "")
+        .as_str(),
     );
     let mut provided = BTreeMap::new();
     provided.insert("extra".to_string(), "5".to_string());
@@ -195,4 +197,194 @@ static:
         value: 2
 "#;
     assert!(validate_module(&module(src)).is_err());
+}
+
+#[test]
+fn static_supports_list_nested_optional_none_and_some_types() {
+    let m = module(
+        r#"doctype: meloc@0.0.0/module
+name: t
+static:
+    -
+        name: labels
+        type: list(text)
+        value: list("a", "b")
+    -
+        name: matrix
+        type: list(list(number))
+        value: list(list(1, 2), list(3))
+    -
+        name: maybe-number
+        type: number?
+        value: none
+    -
+        name: optional-items
+        type: list(text?)?
+        value: list("a", none)
+output:
+    type: list(list(number))
+    formula: matrix
+"#,
+    );
+    validate_module(&m).unwrap();
+
+    let result = execute_module(&m, &BTreeMap::new()).unwrap();
+    assert_eq!(result.statics["labels"].to_text(), "list(a, b)");
+    assert_eq!(
+        result.statics["matrix"].to_text(),
+        "list(list(1, 2), list(3))"
+    );
+    assert_eq!(
+        result.statics["maybe-number"],
+        meloc_core::RuntimeValue::None
+    );
+    assert_eq!(result.statics["optional-items"].to_text(), "list(a, none)");
+
+    // `some` can check presence, but cannot be a concrete static value.
+    let presence = module(
+        r#"doctype: meloc@0.0.0/module
+name: t
+static:
+    -
+        name: x
+        type: number?
+        value: none
+output:
+    type: assertion
+    formula: x = some
+"#,
+    );
+    let result = execute_module(&presence, &BTreeMap::new()).unwrap();
+    assert_eq!(result.output.unwrap().to_text(), "no");
+
+    let bad_some = module(
+        r#"doctype: meloc@0.0.0/module
+name: t
+static:
+    -
+        name: x
+        type: number?
+        value: some
+"#,
+    );
+    assert!(validate_module(&bad_some).is_err());
+}
+
+#[test]
+fn static_optional_output_and_type_mismatch() {
+    let m = module(
+        r#"doctype: meloc@0.0.0/module
+name: t
+static:
+    -
+        name: value
+        type: number?
+        value: none
+output:
+    type: number?
+    formula: value
+"#,
+    );
+    assert!(execute_module(&m, &BTreeMap::new()).is_ok());
+
+    let bad = module(
+        r#"doctype: meloc@0.0.0/module
+name: t
+static:
+    -
+        name: value
+        type: number
+        value: 1
+output:
+    type: text
+    formula: value
+"#,
+    );
+    assert!(execute_module(&bad, &BTreeMap::new()).is_err());
+}
+
+#[test]
+fn static_access_open_private_and_invalid() {
+    let open = module(
+        r#"doctype: meloc@0.0.0/module
+name: t
+static:
+    -
+        name: x
+        type: number
+        value: 1
+        access: open
+output:
+    type: number
+    formula: x
+"#,
+    );
+    validate_module(&open).unwrap();
+
+    let private = module(
+        r#"doctype: meloc@0.0.0/module
+name: t
+static:
+    -
+        name: x
+        type: number
+        value: 1
+        access: private
+output:
+    type: number
+    formula: x
+"#,
+    );
+    validate_module(&private).unwrap(); // readable from inside
+
+    let controlled_src = r#"doctype: meloc@0.0.0/module
+name: t
+static:
+    -
+        name: x
+        type: number
+        value: 1
+        access: controlled
+"#;
+    if let Ok(m) = parse_module(controlled_src) {
+        assert!(validate_module(&m).is_err())
+    }
+}
+
+#[test]
+fn static_rejects_unsafe_reserved_and_duplicate_names() {
+    for name in [
+        "X", "1x", "-x", "x-", "x--x", "yes", "no", "if", "some", "none",
+    ] {
+        let src = format!(
+            r#"doctype: meloc@0.0.0/module
+name: t
+static:
+    -
+        name: {name}
+        type: number
+        value: 1
+"#
+        );
+        assert!(validate_module(&module(&src)).is_err(), "{name}");
+    }
+}
+
+#[test]
+fn meloc_check_accepts_static_without_executing_output() {
+    // covered at CLI; here ensure `validate_module` doesn't evaluate output
+    let m = module(
+        r#"doctype: meloc@0.0.0/module
+name: t
+static:
+    -
+        name: x
+        type: number
+        value: 1
+output:
+    type: number
+    formula: x.add(1)
+"#,
+    );
+    validate_module(&m).unwrap();
 }

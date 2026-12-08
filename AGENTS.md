@@ -385,9 +385,10 @@ Texts provide the following native properties and functions:
 - `count`: returns the number of characters in the text.
 - `ends-with(text: text)`: checks if the text ends with the exact specified text. Returns an assertion.
 - `lowercase`: returns the text in lowercase.
-- `replace(occurrence: text, replacement: text)`: replaces every occurrence of the specified text by the specified replacement.
+- `replace(occurrence: text, replacement: text, count?)`: replaces all occurrences, or at most `count`; `count=1` replaces only the first occurrence.
+- `replace-all(occurrence: text, replacement: text)`: replaces every occurrence of the specified text by the specified replacement.
 - `replace-first(occurrence: text, replacement: text)`: replaces only the first occurrence of the specified text by the specified replacement.
-- `spaces-collapsed`: collapses every run of spaces into a single space.
+- `spaces-collapsed`: collapses every run of whitespace into a single space.
 - `split(by: text)`: splits the text into a list of texts.
 - `starts-with(text: text)`: checks if the text starts with the exact specified text. Returns an assertion.
 - `trimmed`: removes leading and trailing whitespace.
@@ -406,6 +407,7 @@ The following rule fields can be added for any list property or output:
 Lists provide the following native properties and functions:
 
 - `add(item: value)`: returns a copy with the item appended; the item must match the list’s item type.
+- `as-list`: returns a copy of the list itself.
 - `as-text`: joins the items without a separator, converting non-text items.
 - `count`: returns the number of items in the list.
 - `every(it expression)`: checks whether every item satisfies an assertion. Returns an assertion.
@@ -414,8 +416,9 @@ Lists provide the following native properties and functions:
 - `get(index: number)`: returns the value located in the specified position. The first position is always `1`.
 - `has-items`: checks if the list contains items. Returns an assertion.
 - `join(list: list)`: concatenates two lists.
-- `join-as-text(separator: text)`: joins the text items using the separator.
-- `replace(occurrence: value, replacement: value)`: returns a copy with the first matching item replaced.
+- `join-as-text(separator: text)`: joins the items using the separator, converting non-text items.
+- `replace(occurrence: value, replacement: value, count?)`: returns a copy replacing all matches, or at most `count`; `count=1` replaces only the first matching item.
+- `replace-all(occurrence: value, replacement: value)`: returns a copy with every matching item replaced.
 - `reverse`: returns a copy with the items in reverse order.
 - `set(index: number, value: value)`: returns a copy with the value located in the specified position replaced. The first position is always `1`.
 - `transform(it expression)`: produces a list by transforming each item.
