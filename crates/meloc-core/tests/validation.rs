@@ -212,3 +212,27 @@ output:
     let module = parse_module(src).unwrap();
     validate_module(&module).unwrap();
 }
+#[test]
+fn output_formula_syntax_is_validated() {
+    let src = r#"doctype: meloc@0.0.0/module
+name: hello
+output:
+    type: number
+    formula: 1.add(2
+"#;
+    let module = parse_module(src).unwrap();
+    assert!(validate_module(&module).is_err());
+}
+
+#[test]
+fn output_formula_not_only_non_empty() {
+    let src = r#"doctype: meloc@0.0.0/module
+name: hello
+output:
+    type: number
+    formula: list(1, "a").count
+"#;
+    // syntactically valid, but runtime evaluation would reject multi-type construction
+    let module = parse_module(src).unwrap();
+    assert!(validate_module(&module).is_ok());
+}

@@ -77,15 +77,28 @@ pub struct EvalContext {
 
 impl EvalContext {
     pub fn new(inputs: BTreeMap<String, RuntimeValue>) -> Self {
-        Self { inputs, statics: BTreeMap::new(), it: None }
+        Self {
+            inputs,
+            statics: BTreeMap::new(),
+            it: None,
+        }
     }
 
     pub fn with_statics(
         inputs: BTreeMap<String, RuntimeValue>,
         statics: BTreeMap<String, RuntimeValue>,
     ) -> Self {
-        Self { inputs, statics, it: None }
+        Self {
+            inputs,
+            statics,
+            it: None,
+        }
     }
+}
+
+pub fn check_formula(source: &str) -> Result<()> {
+    let _ = parse_formula(source)?;
+    Ok(())
 }
 
 pub fn evaluate_formula(source: &str, ctx: &EvalContext) -> Result<RuntimeValue> {
@@ -291,7 +304,7 @@ fn tokenize(source: &str) -> Result<Vec<Token>> {
             _ => {
                 return Err(MelocDiagnostic::invalid_module(format!(
                     "unexpected character in formula: '{c}'"
-                )))
+                )));
             }
         }
     }
@@ -667,7 +680,9 @@ fn eval(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
                     .get(name)
                     .or_else(|| ctx.statics.get(name))
                     .cloned()
-                    .ok_or_else(|| MelocDiagnostic::invalid_module(format!("unknown property '{name}'")))
+                    .ok_or_else(|| {
+                        MelocDiagnostic::invalid_module(format!("unknown property '{name}'"))
+                    })
             }
         }
         Expr::PropertyAccess { base, name } => {
@@ -784,11 +799,19 @@ fn apply_binary(op: BinOp, l: RuntimeValue, r: RuntimeValue) -> Result<RuntimeVa
         BinOp::Gt | BinOp::Gte | BinOp::Lt | BinOp::Lte => {
             let ln = match l {
                 RuntimeValue::Number(v) => v,
-                _ => return Err(MelocDiagnostic::invalid_module("comparison requires numbers")),
+                _ => {
+                    return Err(MelocDiagnostic::invalid_module(
+                        "comparison requires numbers",
+                    ));
+                }
             };
             let rn = match r {
                 RuntimeValue::Number(v) => v,
-                _ => return Err(MelocDiagnostic::invalid_module("comparison requires numbers")),
+                _ => {
+                    return Err(MelocDiagnostic::invalid_module(
+                        "comparison requires numbers",
+                    ));
+                }
             };
             let result = match op {
                 BinOp::Gt => ln > rn,
@@ -827,7 +850,9 @@ fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue> {
             "round" => Ok(RuntimeValue::Number(n.round())),
             "round-down" => Ok(RuntimeValue::Number(n.floor())),
             "round-up" => Ok(RuntimeValue::Number(n.ceil())),
-            "as-text" => Ok(RuntimeValue::Text(RuntimeValue::Number(n.clone()).to_text())),
+            "as-text" => Ok(RuntimeValue::Text(
+                RuntimeValue::Number(n.clone()).to_text(),
+            )),
             "is-even" => Ok(RuntimeValue::Assertion(n.clone() % rat(2) == rat(0))),
             "is-odd" => Ok(RuntimeValue::Assertion(n.clone() % rat(2) != rat(0))),
             _ => Err(MelocDiagnostic::invalid_module(format!(
@@ -835,11 +860,16 @@ fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue> {
             ))),
         },
         RuntimeValue::Text(s) => match name {
-            "count" => Ok(RuntimeValue::Number(BigRational::new(num_bigint::BigInt::from(s.chars().count()), num_bigint::BigInt::from(1)))),
+            "count" => Ok(RuntimeValue::Number(BigRational::new(
+                num_bigint::BigInt::from(s.chars().count()),
+                num_bigint::BigInt::from(1),
+            ))),
             "trimmed" => Ok(RuntimeValue::Text(s.trim().to_string())),
             "spaces-collapsed" => Ok(RuntimeValue::Text(collapse_spaces(s))),
             "as-list" => Ok(RuntimeValue::List(
-                s.chars().map(|c| RuntimeValue::Text(c.to_string())).collect(),
+                s.chars()
+                    .map(|c| RuntimeValue::Text(c.to_string()))
+                    .collect(),
             )),
             "as-text" => Ok(RuntimeValue::Text(s.clone())),
             "lowercase" => Ok(RuntimeValue::Text(s.to_lowercase())),
@@ -872,7 +902,10 @@ fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue> {
             ))),
         },
         RuntimeValue::List(items) => match name {
-            "count" => Ok(RuntimeValue::Number(BigRational::new(num_bigint::BigInt::from(items.len()), num_bigint::BigInt::from(1)))),
+            "count" => Ok(RuntimeValue::Number(BigRational::new(
+                num_bigint::BigInt::from(items.len()),
+                num_bigint::BigInt::from(1),
+            ))),
             "has-items" => Ok(RuntimeValue::Assertion(!items.is_empty())),
             "reverse" => {
                 let mut reversed = items.clone();
@@ -937,16 +970,24 @@ fn call_method(
             Ok(RuntimeValue::Number(n.clone() / a))
         }
         (RuntimeValue::Number(n), "modulo") => {
-            let a = eval_arg(args, "by", 0, ctx)
-                .or_else(|_| eval_arg(args, "number", 0, ctx))?;
+            let a = eval_arg(args, "by", 0, ctx).or_else(|_| eval_arg(args, "number", 0, ctx))?;
             let a = as_number(&a)?;
+            if a == rat(0) {
+                return Err(MelocDiagnostic::invalid_module("modulo by zero"));
+            }
             Ok(RuntimeValue::Number(n.clone() % a))
         }
         (RuntimeValue::Number(n), "root") => {
             let degree = eval_arg(args, "degree", 0, ctx)?;
             let degree = as_number(&degree)?;
-            let degree = num_traits::ToPrimitive::to_u32(&degree)
-                .ok_or_else(|| MelocDiagnostic::type_mismatch("root degree must be a positive whole number"))?;
+            if !degree.is_integer() || degree <= rat(0) {
+                return Err(MelocDiagnostic::type_mismatch(
+                    "root degree must be a positive whole number",
+                ));
+            }
+            let degree = num_traits::ToPrimitive::to_u32(&degree).ok_or_else(|| {
+                MelocDiagnostic::type_mismatch("root degree must be a positive whole number")
+            })?;
             if degree == 0 {
                 return Err(MelocDiagnostic::type_mismatch("root degree cannot be zero"));
             }
@@ -975,16 +1016,31 @@ fn call_method(
             Ok(RuntimeValue::Number(if negative { -root } else { root }))
         }
         (RuntimeValue::Number(n), "power") => {
-            let a = eval_arg(args, "of", 0, ctx)
-                .or_else(|_| eval_arg(args, "number", 0, ctx))?;
+            let a = eval_arg(args, "of", 0, ctx).or_else(|_| eval_arg(args, "number", 0, ctx))?;
             let a = as_number(&a)?;
-            let exponent = num_traits::ToPrimitive::to_i32(&a).unwrap_or(0);
-            Ok(RuntimeValue::Number(num_traits::Pow::pow(n.clone(), exponent)))
+            if !a.is_integer() {
+                return Err(MelocDiagnostic::type_mismatch(
+                    "power exponent must be a whole number",
+                ));
+            }
+            let exponent = num_traits::ToPrimitive::to_i32(&a)
+                .ok_or_else(|| MelocDiagnostic::type_mismatch("power exponent out of range"))?;
+            Ok(RuntimeValue::Number(num_traits::Pow::pow(
+                n.clone(),
+                exponent,
+            )))
         }
         (RuntimeValue::Number(n), "round-to") => {
             let a = eval_arg(args, "decimal-places", 0, ctx)
                 .or_else(|_| eval_arg(args, "number", 0, ctx))?;
-            let places = num_traits::ToPrimitive::to_i32(&as_number(&a)?).unwrap_or(0);
+            let a = as_number(&a)?;
+            if !a.is_integer() {
+                return Err(MelocDiagnostic::type_mismatch(
+                    "decimal-places must be a whole number",
+                ));
+            }
+            let places = num_traits::ToPrimitive::to_i32(&a)
+                .ok_or_else(|| MelocDiagnostic::type_mismatch("decimal-places out of range"))?;
             let factor = num_traits::Pow::pow(rat(10), places);
             Ok(RuntimeValue::Number((n.clone() * &factor).round() / factor))
         }
@@ -994,7 +1050,9 @@ fn call_method(
             let max = eval_arg(args, "max", 1, ctx)?;
             let max = as_number(&max)?;
             if min > max {
-                return Err(MelocDiagnostic::invalid_module("clamp min cannot be greater than max"));
+                return Err(MelocDiagnostic::invalid_module(
+                    "clamp min cannot be greater than max",
+                ));
             }
             if n < &min {
                 Ok(RuntimeValue::Number(min))
@@ -1042,21 +1100,12 @@ fn call_method(
             let replacement = as_text(&replacement)?;
             Ok(RuntimeValue::Text(s.replace(&occurrence, &replacement)))
         }
-        (RuntimeValue::Text(s), "lowercase") => {
-            Ok(RuntimeValue::Text(s.to_lowercase()))
-        }
-        (RuntimeValue::Text(s), "uppercase") => {
-            Ok(RuntimeValue::Text(s.to_uppercase()))
-        }
-        (RuntimeValue::Text(s), "capitalized") => {
-            Ok(RuntimeValue::Text(capitalize(s)))
-        }
-        (RuntimeValue::Text(s), "spaces-collapsed") => {
-            Ok(RuntimeValue::Text(collapse_spaces(s)))
-        }
+        (RuntimeValue::Text(s), "lowercase") => Ok(RuntimeValue::Text(s.to_lowercase())),
+        (RuntimeValue::Text(s), "uppercase") => Ok(RuntimeValue::Text(s.to_uppercase())),
+        (RuntimeValue::Text(s), "capitalized") => Ok(RuntimeValue::Text(capitalize(s))),
+        (RuntimeValue::Text(s), "spaces-collapsed") => Ok(RuntimeValue::Text(collapse_spaces(s))),
         (RuntimeValue::Text(s), "split") => {
-            let by = eval_arg(args, "by", 0, ctx)
-                .or_else(|_| eval_arg(args, "text", 0, ctx))?;
+            let by = eval_arg(args, "by", 0, ctx).or_else(|_| eval_arg(args, "text", 0, ctx))?;
             let by = as_text(&by)?;
             Ok(RuntimeValue::List(
                 s.split(&by)
@@ -1066,15 +1115,22 @@ fn call_method(
         }
         (RuntimeValue::List(items), "get") => {
             let index = eval_arg(args, "index", 0, ctx)?;
-            let index = num_traits::ToPrimitive::to_usize(&as_number(&index)?).unwrap_or(0);
+            let index_value = as_number(&index)?;
+            if !index_value.is_integer() || index_value < rat(0) {
+                return Err(MelocDiagnostic::type_mismatch(
+                    "list index must be a non-negative whole number",
+                ));
+            }
+            let index = num_traits::ToPrimitive::to_usize(&index_value)
+                .ok_or_else(|| MelocDiagnostic::type_mismatch("list index out of range"))?;
             if index == 0 || index > items.len() {
                 return Err(MelocDiagnostic::invalid_module("list index out of range"));
             }
             Ok(items[index - 1].clone())
         }
         (RuntimeValue::List(items), "add") => {
-            let item = eval_arg(args, "item", 0, ctx)
-                .or_else(|_| eval_arg(args, "value", 0, ctx))?;
+            let item =
+                eval_arg(args, "item", 0, ctx).or_else(|_| eval_arg(args, "value", 0, ctx))?;
             if let Some(inner_type) = inferred_item_type(items) {
                 if !crate::validation::value_matches_type(&item, &inner_type) {
                     return Err(MelocDiagnostic::type_mismatch(format!(
@@ -1089,7 +1145,14 @@ fn call_method(
         }
         (RuntimeValue::List(items), "set") => {
             let index = eval_arg(args, "index", 0, ctx)?;
-            let index = num_traits::ToPrimitive::to_usize(&as_number(&index)?).unwrap_or(0);
+            let index_value = as_number(&index)?;
+            if !index_value.is_integer() || index_value < rat(0) {
+                return Err(MelocDiagnostic::type_mismatch(
+                    "list index must be a non-negative whole number",
+                ));
+            }
+            let index = num_traits::ToPrimitive::to_usize(&index_value)
+                .ok_or_else(|| MelocDiagnostic::type_mismatch("list index out of range"))?;
             let value = eval_arg(args, "value", 1, ctx)?;
             if index == 0 || index > items.len() {
                 return Err(MelocDiagnostic::invalid_module("list index out of range"));
@@ -1120,14 +1183,19 @@ fn call_method(
                 }
             }
             let mut new_items = items.clone();
-            if let Some(pos) = new_items.iter().position(|item| values_equal(item, &occurrence)) {
+            if let Some(pos) = new_items
+                .iter()
+                .position(|item| values_equal(item, &occurrence))
+            {
                 new_items[pos] = replacement;
             }
             Ok(RuntimeValue::List(new_items))
         }
         (RuntimeValue::List(items), "filter") => {
             if args.is_empty() {
-                return Err(MelocDiagnostic::invalid_module("filter requires an it-expression"));
+                return Err(MelocDiagnostic::invalid_module(
+                    "filter requires an it-expression",
+                ));
             }
             let cond_expr = &args[0].1;
             let mut result = Vec::new();
@@ -1162,7 +1230,9 @@ fn call_method(
         }
         (RuntimeValue::List(items), "every") => {
             if args.is_empty() {
-                return Err(MelocDiagnostic::invalid_module("every requires an it-expression"));
+                return Err(MelocDiagnostic::invalid_module(
+                    "every requires an it-expression",
+                ));
             }
             let cond_expr = &args[0].1;
             let mut all = true;
@@ -1184,7 +1254,10 @@ fn call_method(
         (RuntimeValue::List(items), "join-as-text") => {
             let separator = eval_arg(args, "separator", 0, ctx)?;
             let separator = as_text(&separator)?;
-            if !items.iter().all(|item| matches!(item, RuntimeValue::Text(_))) {
+            if !items
+                .iter()
+                .all(|item| matches!(item, RuntimeValue::Text(_)))
+            {
                 return Err(MelocDiagnostic::type_mismatch(
                     "join-as-text requires a list(text)",
                 ));
@@ -1199,8 +1272,7 @@ fn call_method(
             Ok(RuntimeValue::Text(parts.join(&separator)))
         }
         (RuntimeValue::List(a), "join") => {
-            let b = eval_arg(args, "list", 0, ctx)
-                .or_else(|_| eval_arg(args, "value", 0, ctx))?;
+            let b = eval_arg(args, "list", 0, ctx).or_else(|_| eval_arg(args, "value", 0, ctx))?;
             match b {
                 RuntimeValue::List(items) => {
                     let mut result = a.clone();
@@ -1213,7 +1285,14 @@ fn call_method(
         (RuntimeValue::List(_items), "fill") => {
             let value = eval_arg(args, "value", 0, ctx)?;
             let count = eval_arg(args, "count", 1, ctx)?;
-            let count = num_traits::ToPrimitive::to_usize(&as_number(&count)?).unwrap_or(0);
+            let count = as_number(&count)?;
+            if !count.is_integer() || count < rat(0) {
+                return Err(MelocDiagnostic::type_mismatch(
+                    "fill count must be a non-negative whole number",
+                ));
+            }
+            let count = num_traits::ToPrimitive::to_usize(&count)
+                .ok_or_else(|| MelocDiagnostic::type_mismatch("fill count out of range"))?;
             Ok(RuntimeValue::List(vec![value; count]))
         }
         (base, attr) if args.is_empty() => attribute(base, attr),
@@ -1284,7 +1363,11 @@ pub fn parse_rational(s: &str) -> Result<BigRational> {
         None => (body, ""),
     };
 
-    let sign = if int_part.starts_with('-') { -1i32 } else { 1i32 };
+    let sign = if int_part.starts_with('-') {
+        -1i32
+    } else {
+        1i32
+    };
     let int_digits = int_part.trim_start_matches(['+', '-']);
     if !int_digits.chars().all(|c| c.is_ascii_digit())
         || !frac_part.chars().all(|c| c.is_ascii_digit())
@@ -1315,9 +1398,9 @@ pub fn parse_rational(s: &str) -> Result<BigRational> {
         };
         let repetend_value = num_bigint::BigInt::from_str(repetend).map_err(|_| invalid())?;
         let scale = num_bigint::BigInt::from(10u32).pow(prefix_len as u32);
-        let repetend_denominator =
-            (num_bigint::BigInt::from(10u32).pow(repetend_len as u32) - num_bigint::BigInt::from(1))
-                * &scale;
+        let repetend_denominator = (num_bigint::BigInt::from(10u32).pow(repetend_len as u32)
+            - num_bigint::BigInt::from(1))
+            * &scale;
         BigRational::new(whole, num_bigint::BigInt::from(1))
             + BigRational::new(prefix_value, scale.clone())
             + BigRational::new(repetend_value, repetend_denominator)

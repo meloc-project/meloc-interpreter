@@ -294,3 +294,24 @@ inputs:
         Some(RuntimeValue::Text("My favorite number is 9!".to_string()))
     );
 }
+
+#[test]
+fn execute_module_shares_static_evaluation_with_validation() {
+    let src = r#"doctype: meloc@0.0.0/module
+name: t
+static:
+    -
+        name: base
+        type: number
+        value: 1
+output:
+    type: number
+    formula: base.add(1)
+"#;
+    let module = meloc_core::parse_module(src).unwrap();
+    let validated = meloc_core::validate_module_with_statics(&module).unwrap();
+    let result = meloc_core::execute_module(&module, &BTreeMap::new()).unwrap();
+    assert_eq!(validated.get("base").unwrap().to_text(), "1");
+    assert_eq!(result.statics.get("base").unwrap().to_text(), "1");
+    // `execute_module` re-validates independently; inside it, statics are resolved once.
+}

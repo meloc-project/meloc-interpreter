@@ -1,7 +1,7 @@
 //! Validation for Meloc modules (MVP scope).
 
 use crate::error::{MelocDiagnostic, Result};
-use crate::formula::{evaluate_formula, EvalContext};
+use crate::formula::{check_formula, evaluate_formula, EvalContext};
 use crate::model::Module;
 use std::collections::BTreeMap;
 use crate::value::RuntimeValue;
@@ -33,6 +33,11 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
 }
 
 pub fn validate_module(module: &Module) -> Result<()> {
+    let _statics = validate_module_with_statics(module)?;
+    Ok(())
+}
+
+pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
     validate_doctype(&module.doctype)?;
     validate_safe_name(&module.name, "module name")?;
 
@@ -103,9 +108,10 @@ pub fn validate_module(module: &Module) -> Result<()> {
                 "output formula must not be empty",
             ));
         }
+        check_formula(&output.formula)?;
     }
 
-    Ok(())
+    Ok(statics)
 }
 
 fn validate_doctype(doctype: &str) -> Result<()> {

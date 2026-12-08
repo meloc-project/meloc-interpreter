@@ -1,4 +1,4 @@
-use meloc_core::{evaluate_formula, EvalContext, RuntimeValue};
+use meloc_core::{EvalContext, RuntimeValue, evaluate_formula};
 use std::collections::BTreeMap;
 
 fn ctx() -> EvalContext {
@@ -18,7 +18,10 @@ fn assert_valid(expr: &str, expected: &str) {
 }
 
 fn assert_invalid(expr: &str) {
-    assert!(evaluate_formula(expr, &ctx()).is_err(), "expr should fail: {expr}");
+    assert!(
+        evaluate_formula(expr, &ctx()).is_err(),
+        "expr should fail: {expr}"
+    );
 }
 
 #[test]
@@ -29,13 +32,19 @@ fn new_native_properties_and_functions() {
         ("-1.clamp(1, 3)", "1"),
         ("2.clamp(1, 3)", "2"),
         ("\"banana\".replace(\"a\", \"o\")", "bonono"),
-        ("\"banana\".replace(occurrence: \"a\", replacement: \"o\")", "bonono"),
+        (
+            "\"banana\".replace(occurrence: \"a\", replacement: \"o\")",
+            "bonono",
+        ),
         ("\"Hello\".lowercase", "hello"),
         ("\"Hello\".uppercase", "HELLO"),
         ("list(1, 2, 3).reverse", "list(3, 2, 1)"),
         ("list(\"a\", \"b\").reverse", "list(b, a)"),
         ("list(1, 2, 3).replace(2, 9)", "list(1, 9, 3)"),
-        ("list(1, 2, 3).replace(occurrence: 2, replacement: 9)", "list(1, 9, 3)"),
+        (
+            "list(1, 2, 3).replace(occurrence: 2, replacement: 9)",
+            "list(1, 9, 3)",
+        ),
     ];
     for (expr, expected) in cases {
         assert_valid(expr, expected);
@@ -121,7 +130,10 @@ fn text_native_properties_and_functions() {
     let cases = [
         ("\"hello\".count", "5"),
         ("\" hi \".trimmed", "hi"),
-        ("\"   hola       que tal?    \".spaces-collapsed", " hola que tal? "),
+        (
+            "\"   hola       que tal?    \".spaces-collapsed",
+            " hola que tal? ",
+        ),
         ("\"   \".spaces-collapsed", " "),
         ("\"hola\".capitalized", "Hola"),
         ("\"hOLA\".capitalized", "HOLA"),
@@ -142,7 +154,10 @@ fn text_native_properties_and_functions() {
         ("\"a\".add(\"b\")", "ab"),
         ("\"a\".add(text: \"b\")", "ab"),
         ("\"hello\".replace-first(\"l\", \"L\")", "heLlo"),
-        ("\"hello\".replace-first(occurrence: \"l\", replacement: \"L\")", "heLlo"),
+        (
+            "\"hello\".replace-first(occurrence: \"l\", replacement: \"L\")",
+            "heLlo",
+        ),
         ("\"a,b\".split(\",\")", "list(a, b)"),
         ("\"a,b\".split(by: \",\")", "list(a, b)"),
         ("\"a,b\".split(text: \",\")", "list(a, b)"),
@@ -241,4 +256,35 @@ fn named_and_positional_arguments_cannot_be_mixed() {
     assert_invalid("\"a\".add(\"b\", text: \"c\")");
     assert_invalid("5.add(3, number: 4)");
     assert_invalid("list(1, 2).set(1, 9, value: 10)");
+}
+
+#[test]
+fn numeric_conversions_do_not_silently_become_zero() {
+    // power requires a whole in-range exponent
+    assert_invalid("2.power(1.5)");
+    assert_invalid("2.power(\"1\")");
+    assert_invalid("2.power(99999999999999999999999999999999999999)");
+    // round-to requires whole in-range decimal places
+    assert_invalid("8.755.round-to(1.5)");
+    assert_invalid("8.755.round-to(99999999999999999999999999999999)");
+    // list indices require positive whole in-range numbers
+    for expr in [
+        "list(1).get(1.5)",
+        "list(1).get(-1)",
+        "list(1).get(99999999999999999999999999999999)",
+        "list(1).set(1.5, 2)",
+        "list(1).set(-1, 2)",
+        "list(1).set(99999999999999999999999999999999, 2)",
+    ] {
+        assert_invalid(expr);
+    }
+    // fill count requires a non-negative whole in-range number
+    assert_invalid("list().fill(1, 1.5)");
+    assert_invalid("list().fill(1, -1)");
+    assert_invalid("list().fill(1, 99999999999999999999999999999999)");
+    // root and modulo are explicit about invalid operands
+    assert_invalid("9.root(1.5)");
+    assert_invalid("9.root(-1)");
+    assert_invalid("9.root(99999999999999999999999999999999)");
+    assert_invalid("7.modulo(0)");
 }

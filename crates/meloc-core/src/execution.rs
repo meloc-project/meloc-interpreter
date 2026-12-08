@@ -3,7 +3,7 @@
 use crate::error::{MelocDiagnostic, Result};
 use crate::formula::{EvalContext, evaluate_formula};
 use crate::model::Module;
-use crate::validation::{resolve_statics, validate_module};
+use crate::validation::validate_module_with_statics;
 use crate::value::RuntimeValue;
 use std::collections::BTreeMap;
 
@@ -18,8 +18,7 @@ pub fn execute_module(
     module: &Module,
     provided: &BTreeMap<String, String>,
 ) -> Result<ExecutionResult> {
-    validate_module(module)?;
-    let statics = resolve_statics(module)?;
+    let statics = validate_module_with_statics(module)?;
 
     let mut resolved: BTreeMap<String, RuntimeValue> = BTreeMap::new();
 
