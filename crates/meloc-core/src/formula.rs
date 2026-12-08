@@ -96,6 +96,11 @@ impl EvalContext {
     }
 }
 
+pub fn check_formula(source: &str) -> Result<()> {
+    let _ = parse_formula(source)?;
+    Ok(())
+}
+
 pub fn evaluate_formula(source: &str, ctx: &EvalContext) -> Result<RuntimeValue> {
     let expr = parse_formula(source)?;
     eval(&expr, ctx)
