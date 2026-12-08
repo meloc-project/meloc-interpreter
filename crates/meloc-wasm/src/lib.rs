@@ -7,7 +7,7 @@
 
 use js_sys::{Object, Reflect};
 use meloc_core::{
-    evaluate_formula, execute_module, parse_module, validate_module, EvalContext, Module,
+    EvalContext, Module, evaluate_formula, execute_module, parse_module, validate_module,
 };
 use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
@@ -81,9 +81,9 @@ impl WasmModule {
                     .as_string()
                     .ok_or_else(|| JsValue::from_str("input names must be strings"))?;
                 let value = Reflect::get(&object, &JsValue::from_str(&key))?;
-                let raw = value
-                    .as_string()
-                    .ok_or_else(|| JsValue::from_str("input values must be Meloc expression strings"))?;
+                let raw = value.as_string().ok_or_else(|| {
+                    JsValue::from_str("input values must be Meloc expression strings")
+                })?;
                 provided.insert(key, raw);
             }
         }
