@@ -325,7 +325,7 @@ When the module output is `text`, the CLI prints the raw text (no quotes, no Mel
 Justification: the core must return values as-is; the CLI is responsible for console formatting.
 
 #### 18.3. `default-value` and optional types
-`default-value` is only valid when the input type ends with `?` (optional), in which case it is mandatory. Non-optional types (`person`, `number`, `text`, etc.) cannot have `default-value`. This applies to structures too: `person?` may have `default-value`, `person` may not.
+`default-value` is **only** valid when the input type ends with `?` (optional), and in that case it is **mandatory**. Non-optional types (`person`, `number`, `text`, etc.) cannot have `default-value`. This applies to structures too: `person?` **must** have `default-value`; `person` **must not**.
 
 Justification: optional types can be absent (`none`), so they need a default; non-optional types must always receive a value from the caller.
 
