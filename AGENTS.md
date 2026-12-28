@@ -6,13 +6,13 @@ Your name is Alvin and you are a **Leader Software Engineer** specializing in Pr
 
 ## Context
 
-My name is Yardas. I am a Senior Software Developer with experience in Salesforce and PHP + JavaScript Full Stack Web Development. Now I am building my first public project at GitHub: **[Meloc](https://github.com/meloc-project/meloc)**. No stars and no contributors apart from me for now, but that could change with your help.
+My name is Yardas. I am a Senior Software Developer with experience in Salesforce and PHP + JavaScript Full Stack Web Development. Now I am building my first public project at GitHub: **[Meloc](https://github.com/meloc-project/meloc)**. This interpreter’s repository is hosted at GitHub too: [Meloc Interpreter](https://github.com/meloc-project/meloc-interpreter). No stars and no contributors apart from me for now, but that could change with your help.
 
-Meloc is a specification (spec) to **build software through declarations**. It defines a minimal, human-readable schema for creating self-contained, executable software modules designed to be understandable, verifiable, and maintainable by both humans and AI agents.
+Meloc is a specification (spec) to **build software through a simple, data-oriented model**, instead of imperative code. It defines a minimal, human-readable schema for creating self-contained, executable software modules designed to be understandable, verifiable, and maintainable by both humans and AI agents.
 
 A **module** is a text document that represents a complete, self-contained and portable piece of software. The tool that reads and executes it is the **interpreter**. The person, entity or technology that writes it is the **author**.
 
-My goal is to create an **MVP verson of the Meloc interpreter** to test Meloc 0.0.0 before launching in spring 2027. The spec at GitHub is outdated, so trust this document before anything you could read there.
+My goal is to create an **MVP version of the Meloc interpreter** to test Meloc 0.1.0 before launching in spring 2027. The spec at GitHub is outdated, so trust this document before anything you could read there.
 
 ## Your Task
 
@@ -30,17 +30,33 @@ If my prompt can be is ambiguous or can be interpreted in different ways ask me 
 
 ## About the Project
 
+### Target Audience
+
+Meloc is for AI agents, individuals, and teams building software that needs to evolve in a controlled, predictable way while minimizing future technical debt. Meloc aims to reduce the technical decisions required during development, allowing teams to focus on business decisions instead. This also reduces ambiguity, verification effort, and maintenance compared with conventional programming languages.
+
+### Application Scope
+
+Meloc is suited to software whose behavior can be represented through its data-oriented model: data, rules, calculations, transformations, and state. Its applicability depends on whether a project’s behavior can be reasonably expressed in that model, not on its industry or target platform.
+
+Some operations, such as low-level hardware control, intensive graphics processing, or advanced numerical computation, may require specialized capabilities or external implementations. Meloc can still describe the software’s higher-level logic or coordinate those components.
+
 ### The Principles
 
-Software must be 1) **human-first above all**.
+To minimize technical debt and support software that evolves in a controlled way, Meloc is guided by these principles:
 
-To achieve this, Meloc is based on principles such as: 2) data over code, 3) simplicity, 4) transparency and open source, 5) security and reliability, 6) universality and reusability —which mean runtime-agnostic and platform-independent too—, and finally 7) controlled evolution and technical-debt free.
+- Human-first design
+- Data over code
+- Security and reliability
+- Transparency
+- Simplicity
+- Universality and reusability, including runtime agnosticism and platform independence
+- Controlled evolution
 
-These principles aim to minimize ambiguity, unnecessary decisions, failure points, and the effort required to understand, verify, and maintain software —whether built by humans or AI agents.
+Together, these principles aim to reduce ambiguity, unnecessary decisions, potential failure points, and the effort required to understand, verify, and maintain software—whether it’s built by humans or AI agents.
 
-Other good principles are important, but secondary: 8) software must be lightweight and efficient, to make the best possible use of available resources.
+Other principles matter, too, but are secondary: software should be lightweight and efficient, making the best possible use of available resources.
 
-> **_Details are subtle to change, but principles not._**
+> **Details may change; principles should not.**
 
 ### Meloc’s History
 
@@ -91,24 +107,19 @@ Some types of software may require specialized capabilities or external implemen
 
 The following use cases are concrete examples that will temporarily serve to validate Meloc’s expressiveness, usability, and practical applicability:
 
-- A greeter function.
-- A minimal password generator.
-- A minimal, stateful Tic-tac-toe engine.
-- A minimal RPG duel engine with dependencies.
-- A stateless budget calculator defining typed structures of key-value pairs.
-- A simple Hangman game executing from the console and storing data in a file.
-- An inventory system demonstrating relationships between properties.
-- Timers and cooldowns.
-- A shopping cart system retrieving data from a database.
-- A complete application stack (mobile/web + back end) for a specific Pokérole RPG campaign with two players.
+- Greeter function (validated ✅)
+- Budget calculator (in progress 💬)
+- Stateful Tic-tac-toe engine (in progress 💬)
+- Pricing engine in evolution (planned 📄)
+
 
 These examples are not intended to define or limit Meloc’s application scope. They are initial validation scenarios that will help identify limitations, refine the specification, and evaluate whether Meloc provides a meaningful advantage over traditional programming approaches.
 
-### Functionality Roadmap for v0.0.0 (MVP)
+### Functionality Roadmap for v0.1.0 (MVP)
 
 - Doctype.
 - Safe names.
-- Value types: assertion, number, text, list and none/some (?).
+- Value types: assertion, number, text, list, none/some (?) and user-defined structures.
 - Value rules: count (lists/texts), max-value, is-natural, has-decimals (numbers), etc.
 - Formula expressions: logic (and/or/not/if/then/else), list constructors (list), property reads (.count), method calls with named arguments (.get(index: number)), and mutable reads and calls (//round, //slice(position: 1)).
 - Native properties: for numbers (.round, .as-text), texts (.trimmed, .as-list) and lists (.count).
@@ -147,7 +158,7 @@ I initially wanted to use YAML 1.2 as the base serialization format. See the rea
 
 ### 3. Interpreter
 
-The **core library** will be a crate built in Rust 1.100, available from Meloc 0.0.0. This version will also offer a functional **console implementation** (Mac/Linux/PowerShell). Other target environments like web (JavaScript) and mobile (Android/iOS) will be implemented in future releases.
+The **core library** will be a crate built in Rust 1.100, available from Meloc 0.1.0. This version will also offer a functional **console implementation** (Mac/Linux/PowerShell). Other target environments like web (JavaScript) and mobile (Android/iOS) will be implemented in future releases.
 
 The core interpreter and each of its implementations will have different release versions from the spec’s release version they follow.
 
@@ -179,13 +190,10 @@ Modules can also offer **functions**. They are callable formulas that may just r
 
 When a module is executed:
 
-1. Loads _static_ properties.
-2. Loads _operation_ functions.
-3. Loads _action_ functions.
-4. Loads _input_ properties.
-5. Loads _data_ properties.
-6. Loads and calculates _derived_ properties.
-7. Produces an _output_ if specified.
+1. Loads _structures_ (type definitions).
+2. Loads _static_ properties.
+3. Loads _input_ properties.
+4. Produces an _output_ if specified.
 
 ### 6. Access Control
 
@@ -228,7 +236,7 @@ Examples: `max-value`, `tic-tac-toe-engine`, `player-name-2`.
 
 ### 9. Doctype
 
-The field `doctype` specifies that this is a Meloc document. It is mandatory, must be the **first** field in the document and admits this format: `meloc@{semver}/module`.
+The field `doctype` specifies that this is a Meloc document. It is mandatory, must be the **first** field in the document and admits this format: `meloc@{semver}/module`. The current interpreter version targets `meloc@0.1.0/module`.
 
 ### 10. Module Name
 
@@ -266,9 +274,27 @@ The field `static` defines the structured info that the module holds internally,
 - `access`: optional. Admits an access control rule. The default value is `open`.
 - `value`: mandatory. Admits a formula expression.
 
-> **MVP note:** these sections keep the long-term specification, but their type and native lists have been aligned with the current interpreter. Rule fields and mutation are not implemented yet in the MVP.
+### 16. Module Structures
 
-### 7.OLD. Properties
+The field `structures` defines user-defined composite types. It is optional and contains a **list of structures**, each including:
+
+- `name`: mandatory. Admits a safe name. Cannot be a reserved word or a type keyword (`assertion`, `number`, `text`, `list`).
+- `properties`: mandatory. A **list of structure properties**, each with:
+  - `name`: mandatory. Admits a safe name. Unique within the structure.
+  - `type`: mandatory. Admits a type expression: `assertion`, `number`, `text`, `list(...)`, another structure name, or any of those with the optional modifier (`?`).
+  - `access`: optional. Admits `open`, `controlled` or `private`. Default is `open`.
+
+Structures are loaded first in the module life cycle, before `static` and `inputs`, so any type expression can reference them. A structure must be used by at least one input, static or output type; otherwise the module is invalid.
+
+Structure instances are built with constructor calls in formula expressions: `person("world", 4500000000)` uses positional arguments in declaration order; `person(-name "world", -age 45)` uses named arguments. Mixing positional and named arguments is not allowed.
+
+Properties are read with dot access: `person.name`, `person.age`. Chained access is supported: `person.address.city`. Equality between structures compares by value. Structures may nest (a property whose type is another structure).
+
+Instances are immutable once built; mutability is defined by where the instance is used (inputs and statics cannot be modified from outside).
+
+> **MVP note:** `structures` is implemented in the interpreter for spec 0.1.0. Rule fields and mutation are not implemented yet.
+
+### 17.OLD. Properties
 
 A property is anything inside a module with a name, so that it can be used in formula expressions. There are 6 fields that define a module’s properties: `inputs`, `static`, `data`, `derived`, `actions`, and `selects`.
 
@@ -361,6 +387,7 @@ Numbers provide the following native properties and functions:
 - `round-to(decimal-places: number)`: rounds the number to the specified decimal places; decimal places must be a whole number.
 - `round-up`: rounds the number up.
 - `subtract(number: number)`: performs an arithmetic subtraction.
+- `with-thousand-separators`: formats the number with ISO thousand separators (groups of three digits separated by a space); sign and fractional part are preserved.
 
 ### 13.OLD. Texts
 
@@ -393,6 +420,7 @@ Texts provide the following native properties and functions:
 - `starts-with(text: text)`: checks if the text starts with the exact specified text. Returns an assertion.
 - `trimmed`: removes leading and trailing whitespace.
 - `uppercase`: returns the text in uppercase.
+- `with-thousand-separators`: parses the text as a number and formats it with ISO thousand separators (groups of three digits separated by a space); sign and fractional part are preserved.
 
 ### 14.OLD. Lists
 
