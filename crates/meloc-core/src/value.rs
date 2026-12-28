@@ -13,6 +13,11 @@ pub enum RuntimeValue {
     Number(BigRational),
     Text(String),
     List(Vec<RuntimeValue>),
+    /// A user-defined structure instance, preserving property declaration order.
+    Structure {
+        name: String,
+        fields: Vec<(String, RuntimeValue)>,
+    },
 }
 
 impl RuntimeValue {
@@ -29,11 +34,22 @@ impl RuntimeValue {
             }
             RuntimeValue::Number(n) => rational_to_text(n),
             RuntimeValue::Text(s) => {
-                format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+                let escaped = s
+                    .replace('\\', "\\\\")
+                    .replace('\n', "\\n")
+                    .replace('"', "\\\"");
+                format!("\"{}\"", escaped)
             }
             RuntimeValue::List(items) => {
                 let inner: Vec<String> = items.iter().map(RuntimeValue::to_meloc).collect();
                 format!("list({})", inner.join(", "))
+            }
+            RuntimeValue::Structure { name, fields } => {
+                let inner: Vec<String> = fields
+                    .iter()
+                    .map(|(prop, value)| format!("{prop}: {}", value.to_meloc()))
+                    .collect();
+                format!("{name}({})", inner.join(", "))
             }
         }
     }
@@ -44,6 +60,13 @@ impl RuntimeValue {
             RuntimeValue::List(items) => {
                 let inner: Vec<String> = items.iter().map(RuntimeValue::to_text).collect();
                 format!("list({})", inner.join(", "))
+            }
+            RuntimeValue::Structure { name, fields } => {
+                let inner: Vec<String> = fields
+                    .iter()
+                    .map(|(prop, value)| format!("{prop}: {}", value.to_text()))
+                    .collect();
+                format!("{name}({})", inner.join(", "))
             }
             other => other.to_meloc(),
         }

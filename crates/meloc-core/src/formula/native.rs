@@ -21,6 +21,7 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
             )),
             "is-even" => Ok(RuntimeValue::Assertion(n.clone() % rat(2) == rat(0))),
             "is-odd" => Ok(RuntimeValue::Assertion(n.clone() % rat(2) != rat(0))),
+            "with-thousand-separators" => Ok(RuntimeValue::Text(with_thousand_separators(n))),
             _ => Err(MelocDiagnostic::invalid_module(format!(
                 "unknown number property '{name}'"
             ))),
@@ -63,6 +64,14 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
                     "text '{s}' cannot be interpreted as presence; expected 'none' or 'some'"
                 ))),
             },
+            "with-thousand-separators" => {
+                let n = parse_rational(s).map_err(|_| {
+                    MelocDiagnostic::type_mismatch(format!(
+                        "text '{s}' cannot be interpreted as number for with-thousand-separators"
+                    ))
+                })?;
+                Ok(RuntimeValue::Text(with_thousand_separators(&n)))
+            }
             _ => Err(MelocDiagnostic::invalid_module(format!(
                 "unknown text property '{name}'"
             ))),
@@ -73,6 +82,18 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
                 num_bigint::BigInt::from(1),
             ))),
             "has-items" => Ok(RuntimeValue::Assertion(!items.is_empty())),
+            "sum" => {
+                let mut total = BigRational::from_integer(num_bigint::BigInt::from(0));
+                for item in items {
+                    let RuntimeValue::Number(n) = item else {
+                        return Err(MelocDiagnostic::type_mismatch(
+                            "list.sum requires all items to be numbers",
+                        ));
+                    };
+                    total = total + n;
+                }
+                Ok(RuntimeValue::Number(total))
+            }
             "reverse" => {
                 let mut reversed = items.clone();
                 reversed.reverse();
@@ -102,6 +123,17 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
                 "unknown some property '{name}'"
             ))),
         },
+        RuntimeValue::Structure { fields, .. } => {
+            match fields.iter().find(|(prop, _)| prop == name) {
+                Some((_, value)) => Ok(value.clone()),
+                None if name == "values" => Ok(RuntimeValue::List(
+                    fields.iter().map(|(_, value)| value.clone()).collect(),
+                )),
+                None => Err(MelocDiagnostic::invalid_module(format!(
+                    "unknown structure property '{name}'"
+                ))),
+            }
+        }
     }
 }
 
@@ -229,6 +261,9 @@ pub(crate) fn call_method(
                 Ok(RuntimeValue::Number(n.clone()))
             }
         }
+        (RuntimeValue::Number(n), "with-thousand-separators") => {
+            Ok(RuntimeValue::Text(with_thousand_separators(n)))
+        }
         (RuntimeValue::Text(s), "contains") => {
             let a = eval_arg(args, "text", 0, ctx)?;
             let a = as_text(&a)?;
@@ -297,6 +332,14 @@ pub(crate) fn call_method(
                     .map(|part| RuntimeValue::Text(part.to_string()))
                     .collect(),
             ))
+        }
+        (RuntimeValue::Text(s), "with-thousand-separators") => {
+            let n = parse_rational(s).map_err(|_| {
+                MelocDiagnostic::type_mismatch(format!(
+                    "text '{s}' cannot be interpreted as number for with-thousand-separators"
+                ))
+            })?;
+            Ok(RuntimeValue::Text(with_thousand_separators(&n)))
         }
         (RuntimeValue::List(items), "get") => {
             let index = eval_arg(args, "index", 0, ctx)?;
@@ -466,6 +509,23 @@ pub(crate) fn call_method(
             }
             Ok(RuntimeValue::Assertion(all))
         }
+        (RuntimeValue::List(items), "sum") => {
+            if !args.is_empty() {
+                return Err(MelocDiagnostic::invalid_module(
+                    "list.sum takes no arguments",
+                ));
+            }
+            let mut total = BigRational::from_integer(num_bigint::BigInt::from(0));
+            for item in items {
+                let RuntimeValue::Number(n) = item else {
+                    return Err(MelocDiagnostic::type_mismatch(
+                        "list.sum requires all items to be numbers",
+                    ));
+                };
+                total = total + n;
+            }
+            Ok(RuntimeValue::Number(total))
+        }
         (RuntimeValue::List(items), "join-as-text") => {
             let separator = eval_arg(args, "separator", 0, ctx)?;
             let RuntimeValue::Text(separator) = separator else {
@@ -565,6 +625,7 @@ fn value_type_expr(value: &RuntimeValue) -> String {
             let inner = inferred_item_type(items).unwrap_or_else(|| "?".to_string());
             format!("list({inner})")
         }
+        RuntimeValue::Structure { name, .. } => name.clone(),
     }
 }
 
@@ -608,6 +669,37 @@ fn as_number(v: &RuntimeValue) -> Result<BigRational> {
     match v {
         RuntimeValue::Number(n) => Ok(n.clone()),
         _ => Err(MelocDiagnostic::invalid_module("expected a number")),
+    }
+}
+
+/// Formats a number with thousand separators following ISO 80000-1: groups of
+/// three digits in the integer part separated by a space; sign and fractional
+/// part (including canonical repeating form) are preserved unchanged.
+fn with_thousand_separators(n: &BigRational) -> String {
+    let text = RuntimeValue::Number(n.clone()).to_text();
+    let (sign, rest) = if let Some(rest) = text.strip_prefix('-') {
+        ("-", rest)
+    } else {
+        ("", text.as_str())
+    };
+    let (int_part, frac_part) = match rest.split_once('.') {
+        Some((a, b)) => (a, Some(b)),
+        None => (rest, None),
+    };
+    let grouped: String = int_part
+        .chars()
+        .rev()
+        .collect::<Vec<_>>()
+        .chunks(3)
+        .map(|chunk| chunk.iter().collect::<String>())
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .rev()
+        .collect();
+    match frac_part {
+        Some(frac) => format!("{sign}{grouped}.{frac}"),
+        None => format!("{sign}{grouped}"),
     }
 }
 

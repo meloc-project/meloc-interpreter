@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 fn roundtrip(value: RuntimeValue) {
     let printed = value.to_meloc();
-    let ctx = EvalContext::new(BTreeMap::new());
+    let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
     let reparsed = evaluate_formula(&printed, &ctx)
         .unwrap_or_else(|e| panic!("to_meloc output '{printed}' should reparse: {e}"));
     assert_eq!(reparsed, value, "roundtrip failed for '{printed}'");
@@ -19,7 +19,7 @@ fn primitive_roundtrip() {
     roundtrip(RuntimeValue::Number(meloc_core::formula::rat(5)));
     roundtrip(RuntimeValue::Number(meloc_core::formula::rat(-8)));
     // exact decimal
-    let ctx = EvalContext::new(BTreeMap::new());
+    let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
     let decimal = evaluate_formula("-8.75", &ctx).unwrap();
     roundtrip(decimal);
     let big = evaluate_formula("600500400300200100", &ctx).unwrap();
@@ -60,7 +60,7 @@ fn list_roundtrip() {
 
 #[test]
 fn repeating_decimal_roundtrip_and_canonicalization() {
-    let ctx = EvalContext::new(BTreeMap::new());
+    let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
     for source in [
         "0.3...",
         "0.33...",
@@ -99,7 +99,7 @@ fn repeating_decimal_roundtrip_and_canonicalization() {
 
 #[test]
 fn fraction_notation_is_rejected() {
-    let ctx = EvalContext::new(BTreeMap::new());
+    let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
     assert!(evaluate_formula("1/3", &ctx).is_err());
     assert!(meloc_core::formula::parse_rational("1/3").is_err());
 }
@@ -123,4 +123,18 @@ fn to_meloc_output_snapshot() {
     for (value, expected) in cases {
         assert_eq!(value.to_meloc(), expected);
     }
+}
+
+#[test]
+fn newline_escape_in_text_literal() {
+    let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
+    let value = evaluate_formula(r#""line1\nline2""#, &ctx).unwrap();
+    assert_eq!(
+        value,
+        RuntimeValue::Text("line1\nline2".to_string())
+    );
+    // roundtrip: to_meloc must re-escape the real newline back to \n
+    assert_eq!(value.to_meloc(), "\"line1\\nline2\"");
+    let reparsed = evaluate_formula(&value.to_meloc(), &ctx).unwrap();
+    assert_eq!(reparsed, value);
 }

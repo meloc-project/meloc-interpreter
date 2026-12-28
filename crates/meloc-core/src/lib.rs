@@ -14,7 +14,9 @@ pub use execution::{ExecutionResult, execute_module};
 pub use formula::{
     EvalContext, Evaluation, check_formula, evaluate_formula, evaluate_formula_with_explain,
 };
-pub use model::{Input, Module, Output, Static, StaticAccess};
+pub use model::{
+    Derived, Input, Module, Output, Static, StaticAccess, Structure, StructureProperty,
+};
 pub use native::{NATIVES, NativeDef, NativeKind, render_native_help};
 pub use reader::parse_module;
 pub use validation::{validate_module, validate_module_with_statics};

@@ -346,7 +346,19 @@ static:
         value: 1
         access: controlled
 "#;
-    if let Ok(m) = parse_module(controlled_src) {
+    let m = parse_module(controlled_src).unwrap();
+    validate_module(&m).unwrap(); // controlled is now a valid access rule
+
+    let invalid_src = r#"doctype: meloc@0.0.0/module
+name: t
+static:
+    -
+        name: x
+        type: number
+        value: 1
+        access: restricted
+"#;
+    if let Ok(m) = parse_module(invalid_src) {
         assert!(validate_module(&m).is_err())
     }
 }

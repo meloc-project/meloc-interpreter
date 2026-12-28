@@ -1,6 +1,8 @@
 //! Expression evaluator for Meloc formulas.
 
 use crate::error::{MelocDiagnostic, Result};
+use crate::model::Structure;
+use crate::validation::{runtime_type_name, value_matches_type};
 use crate::value::RuntimeValue;
 use num_rational::BigRational;
 use std::collections::BTreeMap;
@@ -13,14 +15,23 @@ use super::parser::{BinOp, Expr, parse_formula};
 pub struct EvalContext {
     pub inputs: BTreeMap<String, RuntimeValue>,
     pub statics: BTreeMap<String, RuntimeValue>,
+    /// User-defined structures, keyed by name, preserving property order.
+    pub structures: BTreeMap<String, Structure>,
+    /// Derived properties already evaluated, in declaration order.
+    pub deriveds: BTreeMap<String, RuntimeValue>,
     pub it: Option<RuntimeValue>,
 }
 
 impl EvalContext {
-    pub fn new(inputs: BTreeMap<String, RuntimeValue>) -> Self {
+    pub fn new(
+        inputs: BTreeMap<String, RuntimeValue>,
+        structures: BTreeMap<String, Structure>,
+    ) -> Self {
         Self {
             inputs,
             statics: BTreeMap::new(),
+            structures,
+            deriveds: BTreeMap::new(),
             it: None,
         }
     }
@@ -28,10 +39,13 @@ impl EvalContext {
     pub fn with_statics(
         inputs: BTreeMap<String, RuntimeValue>,
         statics: BTreeMap<String, RuntimeValue>,
+        structures: BTreeMap<String, Structure>,
     ) -> Self {
         Self {
             inputs,
             statics,
+            structures,
+            deriveds: BTreeMap::new(),
             it: None,
         }
     }
@@ -98,6 +112,7 @@ pub(crate) fn eval(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
                 ctx.inputs
                     .get(name)
                     .or_else(|| ctx.statics.get(name))
+                    .or_else(|| ctx.deriveds.get(name))
                     .cloned()
                     .ok_or_else(|| {
                         MelocDiagnostic::invalid_module(format!("unknown property '{name}'"))
@@ -107,6 +122,71 @@ pub(crate) fn eval(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
         Expr::PropertyAccess { base, name } => {
             let base_val = eval(base, ctx)?;
             attribute(&base_val, name)
+        }
+        Expr::StructureConstructor { name, args } => {
+            let structure = ctx.structures.get(name).ok_or_else(|| {
+                MelocDiagnostic::invalid_module(format!("unknown structure '{name}'"))
+            })?;
+            let has_named = args.iter().any(|(n, _)| n.is_some());
+            let mut fields: Vec<(String, RuntimeValue)> = Vec::new();
+            if has_named {
+                let mut provided = std::collections::BTreeSet::new();
+                for prop in &structure.properties {
+                    let arg = args
+                        .iter()
+                        .find(|(n, _)| n.as_deref() == Some(&prop.name))
+                        .ok_or_else(|| {
+                            MelocDiagnostic::invalid_module(format!(
+                                "missing named argument '{name}.{}' in constructor call",
+                                prop.name
+                            ))
+                        })?;
+                    provided.insert(prop.name.clone());
+                    let value = eval(&arg.1, ctx)?;
+                    if !value_matches_type(&value, &prop.type_expr) {
+                        return Err(MelocDiagnostic::type_mismatch(format!(
+                            "structure '{name}': property '{}' is type [{}], but '{}' was expected",
+                            prop.name,
+                            runtime_type_name(&value),
+                            prop.type_expr
+                        )));
+                    }
+                    fields.push((prop.name.clone(), value));
+                }
+                for (named, _) in args {
+                    if let Some(n) = named
+                        && !provided.contains(n)
+                    {
+                        return Err(MelocDiagnostic::invalid_module(format!(
+                            "structure '{name}' has no property '{n}'"
+                        )));
+                    }
+                }
+            } else {
+                if args.len() != structure.properties.len() {
+                    return Err(MelocDiagnostic::invalid_module(format!(
+                        "structure '{name}' expects {} property(ies), got {}",
+                        structure.properties.len(),
+                        args.len()
+                    )));
+                }
+                for (prop, (_named, arg_expr)) in structure.properties.iter().zip(args.iter()) {
+                    let value = eval(arg_expr, ctx)?;
+                    if !value_matches_type(&value, &prop.type_expr) {
+                        return Err(MelocDiagnostic::type_mismatch(format!(
+                            "structure '{name}': property '{}' is type [{}], but '{}' was expected",
+                            prop.name,
+                            runtime_type_name(&value),
+                            prop.type_expr
+                        )));
+                    }
+                    fields.push((prop.name.clone(), value));
+                }
+            }
+            Ok(RuntimeValue::Structure {
+                name: name.clone(),
+                fields,
+            })
         }
         Expr::MethodCall {
             base,
@@ -253,6 +333,23 @@ pub(crate) fn values_equal(l: &RuntimeValue, r: &RuntimeValue) -> bool {
         (RuntimeValue::Text(a), RuntimeValue::Text(b)) => a == b,
         (RuntimeValue::List(a), RuntimeValue::List(b)) => {
             a.len() == b.len() && a.iter().zip(b).all(|(x, y)| values_equal(x, y))
+        }
+        (
+            RuntimeValue::Structure {
+                name: a,
+                fields: fa,
+            },
+            RuntimeValue::Structure {
+                name: b,
+                fields: fb,
+            },
+        ) => {
+            a == b
+                && fa.len() == fb.len()
+                && fa
+                    .iter()
+                    .zip(fb)
+                    .all(|((pn, pv), (qn, qv))| pn == qn && values_equal(pv, qv))
         }
         (RuntimeValue::None, _) | (_, RuntimeValue::None) => false,
         // `some` on either side checks presence

@@ -2,7 +2,7 @@ use meloc_core::{EvalContext, RuntimeValue, evaluate_formula};
 use std::collections::BTreeMap;
 
 fn ctx() -> EvalContext {
-    EvalContext::new(BTreeMap::new())
+    EvalContext::new(BTreeMap::new(), BTreeMap::new())
 }
 
 fn eval_text(expr: &str) -> String {

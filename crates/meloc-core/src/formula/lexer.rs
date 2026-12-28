@@ -56,6 +56,11 @@ pub(crate) fn tokenize(source: &str) -> Result<Vec<Token>> {
                     pos += 2;
                     continue;
                 }
+                if chars[pos] == '\\' && pos + 1 < chars.len() && chars[pos + 1] == 'n' {
+                    content.push('\n');
+                    pos += 2;
+                    continue;
+                }
                 content.push(chars[pos]);
                 pos += 1;
             }

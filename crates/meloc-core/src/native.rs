@@ -37,6 +37,7 @@ const LIST: &str = "list";
 const ASSERTION: &str = "assertion";
 const NONE: &str = "none";
 const SOME: &str = "some";
+const STRUCTURE: &str = "structure";
 
 /// All natives currently implemented. Keep in sync with `formula.rs`.
 pub const NATIVES: &[NativeDef] = &[
@@ -169,6 +170,14 @@ pub const NATIVES: &[NativeDef] = &[
         signature: "number.clamp(min: number, max: number)",
         summary: "Limit a number to an inclusive range.",
         example: "5.clamp(1, 3)",
+    },
+    NativeDef {
+        type_name: NUMBER,
+        name: "with-thousand-separators",
+        kind: NativeKind::Function,
+        signature: "number.with-thousand-separators",
+        summary: "Text form with ISO thousand separators (groups of three).",
+        example: "4500000000.with-thousand-separators",
     },
     // text: properties
     NativeDef {
@@ -324,6 +333,14 @@ pub const NATIVES: &[NativeDef] = &[
         summary: "List of texts split by a separator.",
         example: "\"a,b\".split(\",\")",
     },
+    NativeDef {
+        type_name: TEXT,
+        name: "with-thousand-separators",
+        kind: NativeKind::Function,
+        signature: "text.with-thousand-separators",
+        summary: "Parses the text as a number and formats it with ISO thousand separators.",
+        example: "\"4500000000\".with-thousand-separators",
+    },
     // list: properties
     NativeDef {
         type_name: LIST,
@@ -432,6 +449,14 @@ pub const NATIVES: &[NativeDef] = &[
     },
     NativeDef {
         type_name: LIST,
+        name: "sum",
+        kind: NativeKind::Property,
+        signature: "list.sum",
+        summary: "Total sum of all items; all items must be numbers.",
+        example: "list(1, 2, 3).sum",
+    },
+    NativeDef {
+        type_name: LIST,
         name: "join-as-text",
         kind: NativeKind::Function,
         signature: "list.join-as-text(separator: text)",
@@ -479,12 +504,20 @@ pub const NATIVES: &[NativeDef] = &[
         summary: "Text form: some.",
         example: "some.as-text",
     },
+    NativeDef {
+        type_name: STRUCTURE,
+        name: "values",
+        kind: NativeKind::Property,
+        signature: "structure.values",
+        summary: "List of all property values in declaration order.",
+        example: "person.values",
+    },
 ];
 
 /// Render the full native reference used by `meloc --help`.
 pub fn render_native_help() -> String {
     let mut out = String::from("Native reference (generated from meloc-core):\n");
-    for type_name in [NUMBER, TEXT, LIST, ASSERTION, NONE, SOME] {
+    for type_name in [NUMBER, TEXT, LIST, ASSERTION, NONE, SOME, STRUCTURE] {
         let defs: Vec<&NativeDef> = NATIVES
             .iter()
             .filter(|d| d.type_name == type_name)

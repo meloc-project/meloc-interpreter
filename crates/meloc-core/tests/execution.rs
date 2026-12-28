@@ -47,7 +47,7 @@ fn evaluates_formula_interpolation() {
     use meloc_core::evaluate_formula;
     let mut inputs = BTreeMap::new();
     inputs.insert("person".to_string(), RuntimeValue::Text("Ada".to_string()));
-    let ctx = EvalContext::new(inputs);
+    let ctx = EvalContext::new(inputs, BTreeMap::new());
     let value = evaluate_formula(r#""Hi, {person}!""#, &ctx).unwrap();
     assert_eq!(value, RuntimeValue::Text("Hi, Ada!".to_string()));
 }
@@ -56,7 +56,7 @@ fn evaluates_formula_interpolation() {
 fn list_join_text() {
     use meloc_core::EvalContext;
     use meloc_core::evaluate_formula;
-    let ctx = EvalContext::new(BTreeMap::new());
+    let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
     assert_eq!(
         evaluate_formula(r#"list("a", "b", "c").join-as-text(", ")"#, &ctx).unwrap(),
         RuntimeValue::Text("a, b, c".to_string())
@@ -77,7 +77,7 @@ fn list_join_text() {
 fn list_add_requires_same_item_type() {
     use meloc_core::EvalContext;
     use meloc_core::evaluate_formula;
-    let ctx = EvalContext::new(BTreeMap::new());
+    let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
     assert_eq!(
         evaluate_formula("list(1, 2).add(3)", &ctx)
             .unwrap()
@@ -104,7 +104,7 @@ fn list_add_requires_same_item_type() {
 fn text_to_number() {
     use meloc_core::EvalContext;
     use meloc_core::evaluate_formula;
-    let ctx = EvalContext::new(BTreeMap::new());
+    let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
     assert_eq!(
         evaluate_formula(r#""5".as-number"#, &ctx)
             .unwrap()
@@ -125,7 +125,7 @@ fn text_to_number() {
 fn none_to_text() {
     use meloc_core::EvalContext;
     use meloc_core::evaluate_formula;
-    let ctx = EvalContext::new(BTreeMap::new());
+    let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
     assert_eq!(
         evaluate_formula("none.as-text", &ctx).unwrap(),
         RuntimeValue::Text("none".to_string())
@@ -136,7 +136,7 @@ fn none_to_text() {
 fn allows_escaped_quotes_inside_text() {
     use meloc_core::EvalContext;
     use meloc_core::evaluate_formula;
-    let ctx = EvalContext::new(BTreeMap::new());
+    let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
     let value = evaluate_formula(r#""Hello, my \"amigo\"!""#, &ctx).unwrap();
     assert_eq!(
         value,
@@ -148,7 +148,7 @@ fn allows_escaped_quotes_inside_text() {
 fn distinguishes_decimal_point_from_property_access() {
     use meloc_core::EvalContext;
     use meloc_core::evaluate_formula;
-    let ctx = EvalContext::new(BTreeMap::new());
+    let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
     // decimal point inside a number
     assert_eq!(evaluate_formula("8.75", &ctx).unwrap().to_text(), "8.75");
     // dot before a letter is property access, not a decimal
@@ -166,7 +166,7 @@ fn distinguishes_decimal_point_from_property_access() {
 fn text_add_named_and_positional() {
     use meloc_core::EvalContext;
     use meloc_core::evaluate_formula;
-    let ctx = EvalContext::new(BTreeMap::new());
+    let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
     assert_eq!(
         evaluate_formula(r#""You're cute ".add(some.as-text).add("how")"#, &ctx).unwrap(),
         RuntimeValue::Text("You're cute somehow".to_string())
@@ -187,7 +187,7 @@ fn text_add_named_and_positional() {
 fn some_keyword_semantics() {
     use meloc_core::EvalContext;
     use meloc_core::evaluate_formula;
-    let ctx = EvalContext::new(BTreeMap::new());
+    let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
     assert_eq!(
         evaluate_formula("5 = some", &ctx).unwrap(),
         RuntimeValue::Assertion(true)
@@ -224,7 +224,7 @@ fn some_keyword_semantics() {
 fn if_then_else_priority_and_embedding() {
     use meloc_core::EvalContext;
     use meloc_core::evaluate_formula;
-    let ctx = EvalContext::new(BTreeMap::new());
+    let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
     assert_eq!(
         evaluate_formula("if (yes = yes) then (\"a\") else (\"b\")", &ctx).unwrap(),
         RuntimeValue::Text("a".to_string())
@@ -280,7 +280,7 @@ output:
 fn validates_list_types_and_to_text() {
     use meloc_core::EvalContext;
     use meloc_core::evaluate_formula;
-    let ctx = EvalContext::new(BTreeMap::new());
+    let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
     assert_eq!(
         evaluate_formula(r#"list("a", "b", "c").as-text"#, &ctx).unwrap(),
         RuntimeValue::Text("abc".to_string())
@@ -438,4 +438,20 @@ output:
     assert_eq!(validated.get("base").unwrap().to_text(), "1");
     assert_eq!(result.statics.get("base").unwrap().to_text(), "1");
     // `execute_module` uses the statics returned by validation; no second resolution occurs.
+}
+
+#[test]
+fn text_newline_in_output_formula() {
+    let src = r#"doctype: meloc@0.1.0/module
+name: t
+output:
+    type: text
+    formula: "line1\nline2"
+"#;
+    let module = parse_module(src).unwrap();
+    let result = execute_module(&module, &BTreeMap::new()).unwrap();
+    assert_eq!(
+        result.output,
+        Some(RuntimeValue::Text("line1\nline2".to_string()))
+    );
 }

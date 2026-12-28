@@ -5,7 +5,7 @@ use meloc_core::{
 use std::collections::BTreeMap;
 
 fn ctx() -> EvalContext {
-    EvalContext::new(BTreeMap::new())
+    EvalContext::new(BTreeMap::new(), BTreeMap::new())
 }
 
 fn module_with(type_expr: &str, formula: &str) -> meloc_core::Module {

@@ -186,14 +186,15 @@ Modules can also offer **functions**. They are callable formulas that may just r
 - _Operations_: each function included in the field `operations` that has not the rule `access` set to `private` is made accessible individually.
 - _Actions_: each function included in the field `actions` that has not the rule `access` set to `private` is made accessible individually.
 
-### 5. A Module’s Life Cycle
+### 5. A Module's Life Cycle
 
 When a module is executed:
 
 1. Loads _structures_ (type definitions).
 2. Loads _static_ properties.
 3. Loads _input_ properties.
-4. Produces an _output_ if specified.
+4. Loads and calculates _derived_ properties.
+5. Produces an _output_ if specified.
 
 ### 6. Access Control
 
@@ -290,9 +291,23 @@ Structure instances are built with constructor calls in formula expressions: `pe
 
 Properties are read with dot access: `person.name`, `person.age`. Chained access is supported: `person.address.city`. Equality between structures compares by value. Structures may nest (a property whose type is another structure).
 
+Instances provide the property `values`, which returns a list of all property values in declaration order: `person.values`.
+
 Instances are immutable once built; mutability is defined by where the instance is used (inputs and statics cannot be modified from outside).
 
 > **MVP note:** `structures` is implemented in the interpreter for spec 0.1.0. Rule fields and mutation are not implemented yet.
+
+### 17. Module Derived Properties
+
+The field `derived` defines calculated properties. It is optional and contains a **list of derived properties**, each with:
+
+- `name`: mandatory. Admits a safe name. Unique within the module.
+- `type`: mandatory. Admits a type expression: `assertion`, `number`, `text`, `list(...)`, another structure name, or any of those with the optional modifier (`?`).
+- `formula`: mandatory. Admits a formula expression that can reference `static`, `input`, previously declared `derived` properties and `structures`.
+
+Derived properties are loaded and calculated in declaration order, after `static` and `inputs` and before `output`. Each derived formula can reference any property above it, including previously calculated derived values.
+
+> **MVP note:** `derived` is implemented in the interpreter for spec 0.1.0.
 
 ### 17.OLD. Properties
 
@@ -422,6 +437,8 @@ Texts provide the following native properties and functions:
 - `uppercase`: returns the text in uppercase.
 - `with-thousand-separators`: parses the text as a number and formats it with ISO thousand separators (groups of three digits separated by a space); sign and fractional part are preserved.
 
+Text literals in formulas support the escape sequence `\n`, which is interpreted as a real newline character (U+000A) when the formula is evaluated. Backslash and double-quote are escaped as `\\` and `\"` respectively.
+
 ### 14.OLD. Lists
 
 The special type for lists is specified with the keyword `list` and admits any sequence of same-type values; values are encapsulated in parenthesis after the keyword and separated by commas: `list(yes, no)`, `list(5, -3, 8.75)`. Equality operations are allowed and are performed comparing each value, where `list(1, 2) = list(1, 2)` resolves `yes`.
@@ -449,6 +466,7 @@ Lists provide the following native properties and functions:
 - `replace-all(occurrence: value, replacement: value)`: returns a copy with every matching item replaced.
 - `reverse`: returns a copy with the items in reverse order.
 - `set(index: number, value: value)`: returns a copy with the value located in the specified position replaced. The first position is always `1`.
+- `sum`: returns the sum of all items; all items must be numbers.
 - `transform(it expression)`: produces a list by transforming each item.
 
 Indices must be whole numbers, and `get`/`set` require an existing 1-based position.

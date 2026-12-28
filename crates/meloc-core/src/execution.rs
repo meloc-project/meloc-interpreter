@@ -2,7 +2,7 @@
 
 use crate::error::{MelocDiagnostic, Result};
 use crate::formula::{EvalContext, evaluate_formula};
-use crate::model::Module;
+use crate::model::{Module, Structure};
 use crate::validation::validate_module_with_statics;
 use crate::value::RuntimeValue;
 use std::collections::BTreeMap;
@@ -20,14 +20,22 @@ pub fn execute_module(
 ) -> Result<ExecutionResult> {
     let statics = validate_module_with_statics(module)?;
 
+    let structures: BTreeMap<String, Structure> = module
+        .structures
+        .iter()
+        .cloned()
+        .map(|s| (s.name.clone(), s))
+        .collect();
+
     let mut resolved: BTreeMap<String, RuntimeValue> = BTreeMap::new();
 
     for input in &module.inputs {
         if let Some(raw) = provided.get(&input.name) {
-            let value = parse_input_value(&input.type_expr, raw, &statics)?;
+            let value = parse_input_value(&input.type_expr, raw, &statics, &structures)?;
             resolved.insert(input.name.clone(), value);
         } else if let Some(default_formula) = &input.default_value {
-            let ctx = EvalContext::with_statics(resolved.clone(), statics.clone());
+            let ctx =
+                EvalContext::with_statics(resolved.clone(), statics.clone(), structures.clone());
             let value = evaluate_formula(default_formula, &ctx)?;
             resolved.insert(input.name.clone(), value);
         } else if is_optional_type(&input.type_expr) {
@@ -44,8 +52,33 @@ pub fn execute_module(
         }
     }
 
+    // Evaluate derived properties in declaration order; each can see
+    // inputs, statics and previously evaluated deriveds.
+    let mut deriveds: BTreeMap<String, RuntimeValue> = BTreeMap::new();
+    for derived in &module.derived {
+        let mut ctx =
+            EvalContext::with_statics(resolved.clone(), statics.clone(), structures.clone());
+        ctx.deriveds = deriveds.clone();
+        let value = evaluate_formula(&derived.formula, &ctx)?;
+        if !crate::validation::value_matches_type(&value, &derived.type_expr) {
+            if let Some(detail) = crate::validation::list_item_mismatch(&value, &derived.type_expr)
+            {
+                return Err(MelocDiagnostic::type_mismatch(detail));
+            }
+            return Err(MelocDiagnostic::type_mismatch(format!(
+                "derived '{}' produces type [{}], but derived.type '{}' was expected",
+                derived.name,
+                crate::validation::runtime_type_name(&value),
+                derived.type_expr
+            )));
+        }
+        deriveds.insert(derived.name.clone(), value);
+    }
+
     let output = if let Some(output) = &module.output {
-        let ctx = EvalContext::with_statics(resolved.clone(), statics.clone());
+        let mut ctx =
+            EvalContext::with_statics(resolved.clone(), statics.clone(), structures.clone());
+        ctx.deriveds = deriveds.clone();
         let value = evaluate_formula(&output.formula, &ctx)?;
         if !crate::validation::value_matches_type(&value, &output.type_expr) {
             if let Some(detail) = crate::validation::list_item_mismatch(&value, &output.type_expr) {
@@ -77,8 +110,9 @@ fn parse_input_value(
     type_expr: &str,
     raw: &str,
     statics: &BTreeMap<String, RuntimeValue>,
+    structures: &BTreeMap<String, Structure>,
 ) -> Result<RuntimeValue> {
-    let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone());
+    let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone(), structures.clone());
     let value = evaluate_formula(raw, &ctx).map_err(|_| {
         MelocDiagnostic::invalid_input(format!("invalid value for type '{type_expr}': '{raw}'"))
     })?;

@@ -2,7 +2,7 @@
 
 use crate::error::{MelocDiagnostic, Result};
 use crate::formula::{EvalContext, check_formula, evaluate_formula};
-use crate::model::Module;
+use crate::model::{Module, Structure};
 use crate::value::RuntimeValue;
 use std::collections::BTreeMap;
 
@@ -12,8 +12,14 @@ const RESERVED_WORDS: &[&str] = &[
 
 pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
     let mut statics = BTreeMap::new();
+    let structures: BTreeMap<String, Structure> = module
+        .structures
+        .iter()
+        .cloned()
+        .map(|s| (s.name.clone(), s))
+        .collect();
     for property in &module.statics {
-        let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone());
+        let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone(), structures.clone());
         let value = evaluate_formula(&property.value, &ctx).map_err(|_| {
             MelocDiagnostic::invalid_module(format!(
                 "static '{}': invalid value formula '{}'",
@@ -41,6 +47,24 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
     validate_doctype(&module.doctype)?;
     validate_safe_name(&module.name, "module name")?;
 
+    // Structure names are collected first so property type expressions can
+    // reference other structures (forward references allowed, anidación).
+    let mut structure_names = std::collections::BTreeSet::new();
+    let structures_map: BTreeMap<String, Structure> = module
+        .structures
+        .iter()
+        .cloned()
+        .map(|s| (s.name.clone(), s))
+        .collect();
+    for structure in &module.structures {
+        if !structure_names.insert(structure.name.clone()) {
+            return Err(MelocDiagnostic::invalid_module(format!(
+                "duplicate structure name '{}'",
+                structure.name
+            )));
+        }
+    }
+
     let mut property_names = std::collections::BTreeSet::new();
     for property in &module.statics {
         validate_safe_name(&property.name, "static name")?;
@@ -50,7 +74,7 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
                 property.name
             )));
         }
-        validate_type_expr(&property.type_expr)?;
+        validate_type_expr_with_structures(&property.type_expr, &structure_names)?;
         if property.value.trim().is_empty() {
             return Err(MelocDiagnostic::invalid_module(
                 "static value must not be empty",
@@ -75,7 +99,7 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
                 input.name
             )));
         }
-        validate_type_expr(&input.type_expr)?;
+        validate_type_expr_with_structures(&input.type_expr, &structure_names)?;
         let optional = input.type_expr.trim().ends_with('?');
         match &input.default_value {
             Some(default_value) => {
@@ -84,7 +108,7 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
                         "input default-value must not be empty",
                     ));
                 }
-                if !optional {
+                if !optional && !is_structure_type(&input.type_expr, &structure_names) {
                     return Err(MelocDiagnostic::invalid_module(
                         "default-value is not allowed for a non-optional type",
                     ));
@@ -94,6 +118,7 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
                     &input.type_expr,
                     default_value,
                     &statics,
+                    &structures_map,
                 )?;
             }
             None => {
@@ -106,8 +131,32 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
         }
     }
 
+    let mut derived_names = std::collections::BTreeSet::new();
+    for derived in &module.derived {
+        validate_safe_name(&derived.name, "derived name")?;
+        if !derived_names.insert(derived.name.clone()) {
+            return Err(MelocDiagnostic::invalid_module(format!(
+                "duplicate derived name '{}'",
+                derived.name
+            )));
+        }
+        if !property_names.insert(derived.name.clone()) {
+            return Err(MelocDiagnostic::invalid_module(format!(
+                "property name '{}' is already used",
+                derived.name
+            )));
+        }
+        validate_type_expr_with_structures(&derived.type_expr, &structure_names)?;
+        if derived.formula.trim().is_empty() {
+            return Err(MelocDiagnostic::invalid_module(
+                "derived formula must not be empty",
+            ));
+        }
+        check_formula(&derived.formula)?;
+    }
+
     if let Some(output) = &module.output {
-        validate_type_expr(&output.type_expr)?;
+        validate_type_expr_with_structures(&output.type_expr, &structure_names)?;
         if output.formula.trim().is_empty() {
             return Err(MelocDiagnostic::invalid_module(
                 "output formula must not be empty",
@@ -116,7 +165,96 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
         check_formula(&output.formula)?;
     }
 
+    // Validate each structure: safe names, no duplicate properties, valid
+    // property types and access rules.
+    let type_keywords = ["assertion", "number", "text", "list"];
+    for structure in &module.structures {
+        validate_safe_name(&structure.name, "structure name")?;
+        if type_keywords.contains(&structure.name.as_str())
+            || RESERVED_WORDS.contains(&structure.name.as_str())
+        {
+            return Err(MelocDiagnostic::invalid_module(format!(
+                "structure name '{}' is reserved",
+                structure.name
+            )));
+        }
+        let mut property_names = std::collections::BTreeSet::new();
+        for prop in &structure.properties {
+            validate_safe_name(&prop.name, "structure property name")?;
+            if !property_names.insert(prop.name.clone()) {
+                return Err(MelocDiagnostic::invalid_module(format!(
+                    "duplicate property name '{}' in structure '{}'",
+                    prop.name, structure.name
+                )));
+            }
+            validate_type_expr_with_structures(&prop.type_expr, &structure_names)?;
+        }
+    }
+
+    // A declared structure must be used by at least one input, static or
+    // output type (or referenced from a formula); otherwise it is dead
+    // weight and is rejected.
+    if !module.structures.is_empty() {
+        let mut used_structure_names = std::collections::BTreeSet::new();
+        let collect_used = |source: &str, used: &mut std::collections::BTreeSet<String>| {
+            for name in &structure_names {
+                if source
+                    .split(['.', '?', '(', ')', ',', ' ', '\t', '\n', '"'])
+                    .any(|token| token == *name)
+                {
+                    used.insert(name.clone());
+                }
+            }
+        };
+        // Type expressions at module level.
+        for input in &module.inputs {
+            collect_used(&input.type_expr, &mut used_structure_names);
+        }
+        for static_ in &module.statics {
+            collect_used(&static_.type_expr, &mut used_structure_names);
+        }
+        if let Some(output) = &module.output {
+            collect_used(&output.type_expr, &mut used_structure_names);
+        }
+        // Type expressions inside structure properties.
+        for structure in &module.structures {
+            for prop in &structure.properties {
+                collect_used(&prop.type_expr, &mut used_structure_names);
+            }
+        }
+        // Formulas: output, static values, input defaults.
+        if let Some(output) = &module.output {
+            collect_used(&output.formula, &mut used_structure_names);
+        }
+        for static_ in &module.statics {
+            collect_used(&static_.value, &mut used_structure_names);
+        }
+        for input in &module.inputs {
+            if let Some(default) = &input.default_value {
+                collect_used(default, &mut used_structure_names);
+            }
+        }
+        let unused: Vec<_> = structure_names
+            .difference(&used_structure_names)
+            .cloned()
+            .collect();
+        if !unused.is_empty() {
+            return Err(MelocDiagnostic::invalid_module(format!(
+                "structure(s) declared but not used: {}",
+                unused.join(", ")
+            )));
+        }
+    }
+
     Ok(statics)
+}
+
+fn is_structure_type(
+    type_expr: &str,
+    structure_names: &std::collections::BTreeSet<String>,
+) -> bool {
+    let base = type_expr.trim().trim_end_matches('?');
+    structure_names.contains(base)
 }
 
 fn validate_doctype(doctype: &str) -> Result<()> {
@@ -156,8 +294,9 @@ fn validate_default_value_type(
     type_expr: &str,
     default_value: &str,
     statics: &BTreeMap<String, RuntimeValue>,
+    structures: &BTreeMap<String, Structure>,
 ) -> Result<()> {
-    let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone());
+    let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone(), structures.clone());
     let value = evaluate_formula(default_value, &ctx).map_err(|_| {
         MelocDiagnostic::invalid_module(format!(
             "input '{name}': invalid default-value formula '{default_value}'"
@@ -180,6 +319,7 @@ pub fn runtime_type_name(value: &RuntimeValue) -> String {
         RuntimeValue::Number(_) => "number".to_string(),
         RuntimeValue::Text(_) => "text".to_string(),
         RuntimeValue::List(_) => "list".to_string(),
+        RuntimeValue::Structure { name, .. } => name.clone(),
     }
 }
 
@@ -205,7 +345,11 @@ pub fn value_matches_type(value: &RuntimeValue, type_expr: &str) -> bool {
                     _ => false,
                 }
             } else {
-                false
+                // structure type reference: match by structure name
+                matches!(
+                    value,
+                    RuntimeValue::Structure { name, .. } if name == base
+                )
             }
         }
     }
@@ -284,7 +428,30 @@ pub fn validate_type_expr(expr: &str) -> Result<()> {
             "type expression must not be empty",
         ));
     }
-    let mut parser = TypeParser::new(expr);
+    let empty_set = std::collections::BTreeSet::new();
+    let mut parser = TypeParser::new(expr, &empty_set);
+    parser.parse_type()?;
+    if parser.remaining() != 0 {
+        return Err(MelocDiagnostic::invalid_module(format!(
+            "invalid type expression '{expr}': unexpected trailing content"
+        )));
+    }
+    Ok(())
+}
+
+/// Like `validate_type_expr`, but also accepts user-defined structure names
+/// as valid type expressions (e.g. `person` or `person?`).
+fn validate_type_expr_with_structures(
+    expr: &str,
+    structure_names: &std::collections::BTreeSet<String>,
+) -> Result<()> {
+    let expr = expr.trim();
+    if expr.is_empty() {
+        return Err(MelocDiagnostic::invalid_module(
+            "type expression must not be empty",
+        ));
+    }
+    let mut parser = TypeParser::new(expr, structure_names);
     parser.parse_type()?;
     if parser.remaining() != 0 {
         return Err(MelocDiagnostic::invalid_module(format!(
@@ -297,11 +464,16 @@ pub fn validate_type_expr(expr: &str) -> Result<()> {
 struct TypeParser<'a> {
     input: &'a str,
     pos: usize,
+    structure_names: &'a std::collections::BTreeSet<String>,
 }
 
 impl<'a> TypeParser<'a> {
-    fn new(input: &'a str) -> Self {
-        Self { input, pos: 0 }
+    fn new(input: &'a str, structure_names: &'a std::collections::BTreeSet<String>) -> Self {
+        Self {
+            input,
+            pos: 0,
+            structure_names,
+        }
     }
 
     fn remaining(&self) -> usize {
@@ -331,6 +503,8 @@ impl<'a> TypeParser<'a> {
             }
             self.pos += 1;
             Ok(())
+        } else if self.consume_structure_name() {
+            Ok(())
         } else if self.consume_keyword("assertion")
             || self.consume_keyword("number")
             || self.consume_keyword("text")
@@ -342,6 +516,30 @@ impl<'a> TypeParser<'a> {
                 self.rest()
             )))
         }
+    }
+
+    /// Consumes a maximal identifier and succeeds only if it is exactly a
+    /// known structure name. Never matches type keywords (`list`, `number`,
+    /// …) because structure names colliding with those are rejected at
+    /// validation time.
+    fn consume_structure_name(&mut self) -> bool {
+        let start = self.pos;
+        while let Some(c) = self.peek() {
+            if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        if self.pos == start {
+            return false;
+        }
+        let name = &self.input[start..self.pos];
+        if self.structure_names.contains(name) {
+            return true;
+        }
+        self.pos = start;
+        false
     }
 
     fn consume_keyword(&mut self, keyword: &str) -> bool {

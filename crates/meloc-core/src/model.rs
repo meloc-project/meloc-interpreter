@@ -14,6 +14,7 @@ pub struct Input {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StaticAccess {
     Open,
+    Controlled,
     Private,
 }
 
@@ -21,6 +22,7 @@ impl StaticAccess {
     pub fn as_str(self) -> &'static str {
         match self {
             StaticAccess::Open => "open",
+            StaticAccess::Controlled => "controlled",
             StaticAccess::Private => "private",
         }
     }
@@ -46,6 +48,32 @@ pub struct Output {
     pub formula: String,
 }
 
+/// A property of a user-defined structure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StructureProperty {
+    pub name: String,
+    /// Raw type expression as written in the document.
+    pub type_expr: String,
+    pub access: StaticAccess,
+}
+
+/// A derived property calculated by a formula expression.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Derived {
+    pub name: String,
+    /// Raw type expression as written in the document.
+    pub type_expr: String,
+    /// Raw formula expression producing the derived value.
+    pub formula: String,
+}
+
+/// A user-defined structure declared in the module's `structures` field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Structure {
+    pub name: String,
+    pub properties: Vec<StructureProperty>,
+}
+
 /// Minimal internal representation of a Meloc module.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Module {
@@ -54,4 +82,6 @@ pub struct Module {
     pub statics: Vec<Static>,
     pub inputs: Vec<Input>,
     pub output: Option<Output>,
+    pub structures: Vec<Structure>,
+    pub derived: Vec<Derived>,
 }
