@@ -309,6 +309,57 @@ Derived properties are loaded and calculated in declaration order, after `static
 
 > **MVP note:** `derived` is implemented in the interpreter for spec 0.1.0.
 
+### 18. Interpreter Design Decisions (MVP 0.1.0)
+
+#### 18.1. Core/CLI separation (universality and reusability)
+The interpreter is split into two separate crates:
+
+- **`meloc-core`**: a runtime-agnostic library that exposes `parse_module`, `execute_module`, `validate_module`, `render_native_help`, and related types. It never prints to console and has no dependency on any execution environment. It returns raw `RuntimeValue` instances.
+- **`meloc-cli`**: the console implementation. It reads `.meloc` files, calls `meloc-core`, and formats output for the terminal.
+
+Justification: the principle *Universality and reusability, including runtime agnosticism and platform independence* requires the core to be independent of the execution environment so future implementations (web/JavaScript, mobile/Android+iOS) can reuse it without changes.
+
+#### 18.2. CLI output formatting
+When the module output is `text`, the CLI prints the raw text (no quotes, no Meloc escapes) using `to_text()`. For any other output type, the CLI prints the Meloc literal (`to_meloc()`), which is re-parseable.
+
+Justification: the core must return values as-is; the CLI is responsible for console formatting.
+
+#### 18.3. `default-value` and optional types
+`default-value` is only valid when the input type ends with `?` (optional), in which case it is mandatory. Non-optional types (`person`, `number`, `text`, etc.) cannot have `default-value`. This applies to structures too: `person?` may have `default-value`, `person` may not.
+
+Justification: optional types can be absent (`none`), so they need a default; non-optional types must always receive a value from the caller.
+
+#### 18.4. Structures
+- `structures` is a top-level module field.
+- Structure names cannot be reserved words or type keywords (`assertion`, `number`, `text`, `list`).
+- A declared structure must be used by at least one input, static, output, or derived type; otherwise the module is invalid.
+- Each structure property indicates whether its type is optional (`?`) or not; optional properties may be omitted from named constructor calls if a default is provided elsewhere (future), but in this MVP all properties must be provided.
+- Constructor: `person("world", 4500000000)` uses positional arguments in declaration order; `person(-name "world", -age 45)` uses named arguments with `-`. Positional and named arguments cannot be mixed in the same call.
+- Access: dot access `person.name`, chained access `person.address.city`.
+- Equality: compares by value (structure name and all fields).
+- `.values`: property that returns a list of all property values in declaration order.
+- Immutability: instances are immutable once built; mutability is defined by where the instance is used (inputs and statics cannot be modified from outside).
+
+#### 18.5. Derived properties
+- `derived` is calculated after `static` and `inputs`, before `output`.
+- Each derived formula can reference statics, inputs, previously declared deriveds, and structures.
+- Derived names must be unique within the module and cannot collide with other property names.
+
+#### 18.6. Native properties and functions added for structures and lists
+- `structure.values`: property; list of all property values in declaration order.
+- `list.sum`: property; total sum of all items; all items must be numbers.
+- `number.with-thousand-separators`: property; ISO thousand separators (groups of three digits separated by a space); sign and fractional part preserved.
+- `text.with-thousand-separators`: property; parses the text as a number and formats it with ISO thousand separators.
+
+#### 18.7. Text literal escapes in formulas
+Text literals in formulas support `\n` (real newline, U+000A), `\\` (backslash), and `\"` (double quote). The escape is parsed by the formula lexer; `to_meloc()` re-escapes real newlines back to `\n` so the output is re-parseable.
+
+#### 18.8. Open decisions (pending confirmation)
+- **ISO thousand separator character**: currently a normal space (U+0020). Should it be a narrow no-break space (U+200A) instead? Suggestion: keep U+0020 for simplicity and compatibility.
+- **Canonical `Structure` output form**: currently `name(prop: value, ...)`. Is this the definitive form? Suggestion: yes, it is consistent with constructor syntax.
+- **`access` field on `derived`**: not implemented in MVP (deriveds are read-only). Suggestion: keep it that way until `data`/`actions` are implemented.
+- **Nested structures inside `list(...)`**: already implemented; `list(person)` is valid if `person` is a defined structure. Suggestion: keep.
+
 ### 17.OLD. Properties
 
 A property is anything inside a module with a name, so that it can be used in formula expressions. There are 6 fields that define a module’s properties: `inputs`, `static`, `data`, `derived`, `actions`, and `selects`.
