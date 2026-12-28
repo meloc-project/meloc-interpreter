@@ -43,7 +43,7 @@ fn executes_module_with_defaults_and_inputs() {
         .output()
         .unwrap();
     assert!(out.status.success(), "stderr: {}", stderr(&out));
-    assert_eq!(stdout(&out), "\"Hello, world!\"\n");
+    assert_eq!(stdout(&out), "Hello, world!\n");
 
     let out = Command::new(env!("CARGO_BIN_EXE_meloc"))
         .args(["--input", "person=\"Ada\""])
@@ -51,7 +51,27 @@ fn executes_module_with_defaults_and_inputs() {
         .output()
         .unwrap();
     assert!(out.status.success(), "stderr: {}", stderr(&out));
-    assert_eq!(stdout(&out), "\"Hello, Ada!\"\n");
+    assert_eq!(stdout(&out), "Hello, Ada!\n");
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn prints_text_with_newlines_as_plain_text() {
+    let source = r#"doctype: meloc@0.1.0/module
+name: t
+output:
+    type: text
+    formula: "line1\nline2\nline3"
+"#;
+    let path = temp_meloc("newlines", source);
+    let arg = path.to_str().unwrap().to_string();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_meloc"))
+        .arg(&arg)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert_eq!(stdout(&out), "line1\nline2\nline3\n");
     let _ = fs::remove_file(path);
 }
 

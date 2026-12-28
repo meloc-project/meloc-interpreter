@@ -1,5 +1,5 @@
 use clap::{CommandFactory, FromArgMatches, Parser};
-use meloc_core::{ExecutionResult, execute_module, parse_module, render_native_help};
+use meloc_core::{ExecutionResult, RuntimeValue, execute_module, parse_module, render_native_help};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
@@ -54,7 +54,12 @@ fn parse_provided_inputs(raw: &[String]) -> Result<BTreeMap<String, String>, Str
 
 fn print_result(result: &ExecutionResult) {
     if let Some(output) = &result.output {
-        println!("{}", output.to_meloc());
+        // A text output is rendered as plain text (no quotes, no escapes);
+        // any other value is rendered as a Meloc literal.
+        match output {
+            RuntimeValue::Text(s) => println!("{}", s),
+            _ => println!("{}", output.to_meloc()),
+        }
     }
 }
 
