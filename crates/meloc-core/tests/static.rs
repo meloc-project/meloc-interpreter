@@ -346,8 +346,9 @@ static:
         value: 1
         access: controlled
 "#;
-    let m = parse_module(controlled_src).unwrap();
-    validate_module(&m).unwrap(); // controlled is now a valid access rule
+    // `controlled` is only valid for `data` properties (which admit mutation);
+    // `data` is not implemented in the MVP, so `static` only accepts `open`/`private`.
+    assert!(parse_module(controlled_src).is_err());
 
     let invalid_src = r#"doctype: meloc@0.0.0/module
 name: t

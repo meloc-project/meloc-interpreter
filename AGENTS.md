@@ -206,6 +206,8 @@ Properties can indicate up to three different access control rules using the fie
 - `controlled`: only available for data properties. It allows everyone reading the value, but modifications are not allowed from outside the module.
 - `private`: allows only reading or modifying the property from inside. From outside, it is like the property did not exist.
 
+> **MVP note:** `data` is not implemented yet, so in this MVP `static`, `structures` properties and `derived` properties only accept `open` or `private`. `controlled` will be valid once `data` properties are implemented.
+
 ### 7. Safe names
 
 Meloc uses safe names for field names —i.e. keys in the document’s dictionaries. Modules also use them for naming themselves and its properties. A safe name must follow these requirements:
@@ -272,7 +274,7 @@ The field `static` defines the structured info that the module holds internally,
 
 - `name`: mandatory. Admits a safe name.
 - `type`: mandatory. Admits a type expression.
-- `access`: optional. Admits an access control rule. The default value is `open`.
+- `access`: optional. Admits `open` or `private`. Default is `open`.
 - `value`: mandatory. Admits a formula expression.
 
 ### 16. Module Structures
@@ -283,7 +285,9 @@ The field `structures` defines user-defined composite types. It is optional and 
 - `properties`: mandatory. A **list of structure properties**, each with:
   - `name`: mandatory. Admits a safe name. Unique within the structure.
   - `type`: mandatory. Admits a type expression: `assertion`, `number`, `text`, `list(...)`, another structure name, or any of those with the optional modifier (`?`).
-  - `access`: optional. Admits `open`, `controlled` or `private`. Default is `open`.
+  - `access`: optional. Admits `open` or `private`. Default is `open`.
+
+> **MVP note:** `controlled` is reserved for `data` properties (the only class that admits mutation). `data` is not implemented in this MVP.
 
 Structures are loaded first in the module life cycle, before `static` and `inputs`, so any type expression can reference them. A structure must be used by at least one input, static or output type; otherwise the module is invalid.
 
@@ -359,6 +363,7 @@ Text literals in formulas support `\n` (real newline, U+000A), `\\` (backslash),
 - **Canonical `Structure` output form**: currently `name(prop: value, ...)`. Is this the definitive form? Suggestion: yes, it is consistent with constructor syntax.
 - **`access` field on `derived`**: not implemented in MVP (deriveds are read-only). Suggestion: keep it that way until `data`/`actions` are implemented.
 - **Nested structures inside `list(...)`**: already implemented; `list(person)` is valid if `person` is a defined structure. Suggestion: keep.
+- **Validation of unused properties**: structure unused validation is implemented (section 18.4: "A declared structure must be used by at least one input, static, output, or derived type; otherwise the module is invalid"). Validation for static, input, and derived properties was considered for MVP 0.1.0 but deferred due to complexity in reliably detecting usage across type expressions and formulas without breaking existing modules. This may be revisited in future versions.
 
 ### 17.OLD. Properties
 

@@ -17,7 +17,7 @@ output:
 inputs:
   -
     name: person
-    type: person
+    type: person?
     default-value: person("world", 4500000000)
 
 structures:
@@ -577,7 +577,7 @@ structures:
 inputs:
   -
     name: person
-    type: person
+    type: person?
     default-value: person("world", 4500000000)
 output:
     type: text

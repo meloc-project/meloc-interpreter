@@ -61,11 +61,10 @@ fn parse_static(pairs: &[(String, Value)]) -> Result<Static> {
                 let access_str = as_text(value, "static.access")?;
                 access = match access_str.as_str() {
                     "open" => StaticAccess::Open,
-                    "controlled" => StaticAccess::Controlled,
                     "private" => StaticAccess::Private,
                     other => {
                         return Err(invalid(format!(
-                            "invalid static access '{other}': expected 'open', 'controlled' or 'private'"
+                            "invalid static access '{other}': expected 'open' or 'private'"
                         )));
                     }
                 };
@@ -114,11 +113,10 @@ fn parse_structure_property(pairs: &[(String, Value)]) -> Result<StructureProper
                 let access_str = as_text(value, "structure.property.access")?;
                 access = match access_str.as_str() {
                     "open" => StaticAccess::Open,
-                    "controlled" => StaticAccess::Controlled,
                     "private" => StaticAccess::Private,
                     other => {
                         return Err(invalid(format!(
-                            "invalid structure property access '{other}': expected 'open', 'controlled' or 'private'"
+                            "invalid structure property access '{other}': expected 'open' or 'private'"
                         )));
                     }
                 };
