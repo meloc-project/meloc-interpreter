@@ -340,20 +340,14 @@ impl Parser {
         let mut saw_named = false;
         let mut saw_positional = false;
         loop {
-            let minus_is_negative_number =
-                matches!(self.tokens.get(self.pos + 1), Some(Token::Number(_)));
-            if self.peek() == &Token::Minus && !minus_is_negative_number {
-                saw_named = true;
-                self.advance();
-                let name = self.expect_ident_value()?;
-                // tag syntax: value omitted
-                if matches!(self.peek(), Token::Comma | Token::RParen) {
-                    args.push((Some(name), Expr::Literal(RuntimeValue::Assertion(true))));
-                } else {
-                    let value = self.parse_expr()?;
-                    args.push((Some(name), value));
-                }
-            } else if let Token::Ident(name) = self.peek().clone() {
+            if self.peek() == &Token::Minus
+                && let Some(Token::Ident(name)) = self.tokens.get(self.pos + 1)
+            {
+                return Err(MelocDiagnostic::invalid_module(format!(
+                    "invalid argument '-{name}': named arguments are written as '{name}: value'"
+                )));
+            }
+            if let Token::Ident(name) = self.peek().clone() {
                 if self.tokens.get(self.pos + 1) == Some(&Token::Colon) {
                     saw_named = true;
                     self.advance(); // name

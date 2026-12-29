@@ -66,7 +66,7 @@ fn list_join_text() {
         RuntimeValue::Text("a|b".to_string())
     );
     assert_eq!(
-        evaluate_formula(r#"list("a", "b").join-as-text(-separator "|")"#, &ctx).unwrap(),
+        evaluate_formula(r#"list("a", "b").join-as-text(separator: "|")"#, &ctx).unwrap(),
         RuntimeValue::Text("a|b".to_string())
     );
     assert!(evaluate_formula("list(1, 2).join-as-text(1)", &ctx).is_err());
@@ -176,7 +176,7 @@ fn text_add_named_and_positional() {
         RuntimeValue::Text("ab".to_string())
     );
     assert_eq!(
-        evaluate_formula(r#""a".add(-text "b")"#, &ctx).unwrap(),
+        evaluate_formula(r#""a".add(text: "b")"#, &ctx).unwrap(),
         RuntimeValue::Text("ab".to_string())
     );
     // cannot mix named and positional

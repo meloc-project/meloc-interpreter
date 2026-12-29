@@ -291,7 +291,7 @@ The field `structures` defines user-defined composite types. It is optional and 
 
 Structures are loaded first in the module life cycle, before `static` and `inputs`, so any type expression can reference them. A structure must be used by at least one input, static or output type; otherwise the module is invalid.
 
-Structure instances are built with constructor calls in formula expressions: `person("world", 4500000000)` uses positional arguments in declaration order; `person(-name "world", -age 45)` uses named arguments. Mixing positional and named arguments is not allowed.
+Structure instances are built with constructor calls in formula expressions: `person("world", 4500000000)` uses positional arguments in declaration order; `person(name: "world", age: 45)` uses named arguments. Mixing positional and named arguments is not allowed.
 
 Properties are read with dot access: `person.name`, `person.age`. Chained access is supported: `person.address.city`. Equality between structures compares by value. Structures may nest (a property whose type is another structure).
 
@@ -338,7 +338,7 @@ Justification: optional types can be absent (`none`), so they need a default; no
 - Structure names cannot be reserved words or type keywords (`assertion`, `number`, `text`, `list`).
 - A declared structure must be used by at least one input, static, output, or derived type; otherwise the module is invalid.
 - Each structure property indicates whether its type is optional (`?`) or not; optional properties may be omitted from named constructor calls if a default is provided elsewhere (future), but in this MVP all properties must be provided.
-- Constructor: `person("world", 4500000000)` uses positional arguments in declaration order; `person(-name "world", -age 45)` uses named arguments with `-`. Positional and named arguments cannot be mixed in the same call.
+- Constructor: `person("world", 4500000000)` uses positional arguments in declaration order; `person(name: "world", age: 45)` uses named arguments with `:`. Positional and named arguments cannot be mixed in the same call.
 - Access: dot access `person.name`, chained access `person.address.city`.
 - Equality: compares by value (structure name and all fields).
 - `.values`: property that returns a list of all property values in declaration order.
@@ -405,9 +405,9 @@ When a text value is needed at the start of the expression, write it as a quoted
 
 Most properties have attributes and functions inside, provided by their type. Attributes are either static or dynamic values that don’t need inputs to be called. Functions are always dynamic and they do need inputs. They both can be accessed using the **dot separator** (`.`): `some-list.count`.
 
-A function must indicate its inputs between parenthesis after its name. Inside the parenthesis, each input property can be passed in its expected position, which is **positional syntax**, or using its name before the value and after a hyphen, which is named syntax. Positional and named syntax cannot be used at the same **function call**, you can only use one at once. Inputs must always be separated by commas. Examples: `fruits.set(1, "Peach")`, `some-list.set(-index 1, -value "Peach")`.
+A function must indicate its inputs between parenthesis after its name. Inside the parenthesis, each input property can be passed in its expected position, which is **positional syntax**, or using its name followed by a colon before the value, which is named syntax. Positional and named syntax cannot be used at the same **function call**, you can only use one at once. Inputs must always be separated by commas. Examples: `fruits.set(1, "Peach")`, `some-list.set(index: 1, value: "Peach")`.
 
-When using named syntax, assertion type inputs can omit the value to indicate that the assertion is `yes`. This is called **tag syntax**. Example: you can imagine an action like `create-user(-is-active)`.
+Every named input must include its value, including assertions: `create-user(is-active: yes)`. The former hyphen syntax (`-name value`) and tag syntax (`-name`) are not part of the language.
 
 Some attributes/functions can modify or mutate the value itself. This is called **mutation**. This is only allowed in actions when the field `modifies` is used. To achieve this behavior, the attribute/function must not be called using the dot separator, but the **double slash separator** (`//`) instead: `my-number//round`. Examples: `my-number.round` returns the rounded number, and `my-number//round` modifies the value directly. You can see if an attribute/function allows this behavior in its type’s section.
 
@@ -419,7 +419,7 @@ Nesting it expressions is possible, but each `it` is local to the function call 
 
 Assertions are specified with the keyword `assertion` and admit only two values: `yes` or `no`. Equality operations are allowed.
 
-When using default values, optional assertion properties are encouraged to fall for `no`, in order to make tag syntax meaningful. Example: `some-action()` means that the hidden input attribute `some-assertion` is `no`, so that you can use the flag `some-action(-some-assertion)`.
+When using default values, optional assertion properties are encouraged to fall for `no`. Example: `some-action()` means that the hidden input attribute `some-assertion` is `no`, so that you only need to write `some-action(some-assertion: yes)` to enable it.
 
 There are no specific rules for assertions.
 
@@ -607,7 +607,7 @@ data:
   - name: board
     type: list(symbol?)
     count: 9
-    initial-value: list().fill(-value none, -count 9)
+    initial-value: list().fill(none, 9)
 
 selects:
   - name: symbol

@@ -97,12 +97,12 @@ fn number_native_properties_and_functions() {
         ("3.is-odd", "yes"),
         ("5.add(3)", "8"),
         ("5.add(number: 3)", "8"),
-        ("5.add(-number 3)", "8"),
+        ("5.add(number: 3)", "8"),
         ("5.subtract(3)", "2"),
         ("5.multiply(3)", "15"),
         ("6.divide(3)", "2"),
         ("6.divide(by: 3)", "2"),
-        ("6.divide(-by 3)", "2"),
+        ("6.divide(by: 3)", "2"),
         ("7.modulo(3)", "1"),
         ("7.modulo(by: 3)", "1"),
         ("7.modulo(number: 3)", "1"),
@@ -249,6 +249,14 @@ fn named_and_positional_arguments_cannot_be_mixed() {
     assert_invalid("\"a\".add(\"b\", text: \"c\")");
     assert_invalid("5.add(3, number: 4)");
     assert_invalid("list(1, 2).set(1, 9, value: 10)");
+}
+
+#[test]
+fn hyphen_arguments_are_rejected() {
+    assert_invalid("5.add(-number 3)");
+    assert_invalid("5.add(-number)");
+    assert_valid("5.add(-3)", "2");
+    assert_valid("5.add(number: -3)", "2");
 }
 
 #[test]

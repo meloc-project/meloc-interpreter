@@ -310,7 +310,7 @@ structures:
         type: number
 output:
     type: text
-    formula: person(-name "Ada", -age 30).name
+    formula: person(name: "Ada", age: 30).name
 "#;
     let m = parse_module(src).unwrap();
     let result = execute_module(&m, &BTreeMap::new()).unwrap();
@@ -333,7 +333,7 @@ structures:
         type: number
 output:
     type: text
-    formula: person("Ada", -age 30).name
+    formula: person("Ada", age: 30).name
 "#;
     let m = parse_module(src).unwrap();
     assert!(execute_module(&m, &BTreeMap::new()).is_err());
@@ -377,7 +377,7 @@ structures:
         type: number
 output:
     type: text
-    formula: person(-name "Ada", -surname "Lovelace").name
+    formula: person(name: "Ada", surname: "Lovelace").name
 "#;
     let m = parse_module(src).unwrap();
     assert!(execute_module(&m, &BTreeMap::new()).is_err());
@@ -399,7 +399,7 @@ structures:
         type: number
 output:
     type: text
-    formula: person(-name "Ada").name
+    formula: person(name: "Ada").name
 "#;
     let m = parse_module(src).unwrap();
     assert!(execute_module(&m, &BTreeMap::new()).is_err());
@@ -814,7 +814,7 @@ static:
   -
     name: expenses
     type: expense
-    value: expense(-housing 800, -food 300, -transport 100)
+    value: expense(housing: 800, food: 300, transport: 100)
 derived:
   -
     name: total-expenses
