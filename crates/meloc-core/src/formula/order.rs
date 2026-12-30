@@ -1,0 +1,103 @@
+//! Order in which properties are calculated (spec §6.7).
+//!
+//! Properties may be declared in any order: each one is calculated after the
+//! properties of the same field that its formula uses.
+
+use super::parser::{Expr, parse_formula};
+use crate::error::{MelocDiagnostic, Result};
+use std::collections::BTreeMap;
+
+/// Returns the positions of `properties`, given as name and formula, in the
+/// order in which they must be calculated. `field` is only used in errors.
+pub(crate) fn calculation_order(field: &str, properties: &[(&str, &str)]) -> Result<Vec<usize>> {
+    let positions: BTreeMap<&str, usize> = properties
+        .iter()
+        .enumerate()
+        .map(|(position, (name, _))| (*name, position))
+        .collect();
+    let uses: Vec<Vec<usize>> = properties
+        .iter()
+        .map(|(_, formula)| {
+            let mut used = Vec::new();
+            // an incorrect formula is reported by the type checker
+            if let Ok(expr) = parse_formula(formula) {
+                collect_properties(&expr, &mut |name| {
+                    used.extend(positions.get(name));
+                });
+            }
+            used
+        })
+        .collect();
+
+    let mut order = Vec::new();
+    let mut done = vec![false; properties.len()];
+    for start in 0..properties.len() {
+        // depth-first search: the path holds each position and its next use
+        let mut path = vec![(start, 0)];
+        while let Some((position, next)) = path.last_mut() {
+            let position = *position;
+            if done[position] {
+                path.pop();
+                continue;
+            }
+            let Some(&used) = uses[position].get(*next) else {
+                done[position] = true;
+                order.push(position);
+                path.pop();
+                continue;
+            };
+            *next += 1;
+            if let Some(first) = path.iter().position(|(p, _)| *p == used) {
+                let cycle: Vec<&str> = path[first..]
+                    .iter()
+                    .map(|(p, _)| *p)
+                    .chain([used])
+                    .map(|p| properties[p].0)
+                    .collect();
+                return Err(MelocDiagnostic::invalid_module(format!(
+                    "{field} properties cannot depend on themselves: {}",
+                    cycle.join(" → ")
+                )));
+            }
+            path.push((used, 0));
+        }
+    }
+    Ok(order)
+}
+
+fn collect_properties(expr: &Expr, found: &mut impl FnMut(&str)) {
+    match expr {
+        Expr::Literal(_) => {}
+        Expr::Property(name) => found(name),
+        Expr::InterpolatedText(items) | Expr::ListConstructor(items) => {
+            for item in items {
+                collect_properties(item, found);
+            }
+        }
+        Expr::PropertyAccess { base, .. } | Expr::Not(base) => collect_properties(base, found),
+        Expr::MethodCall { base, args, .. } => {
+            collect_properties(base, found);
+            for (_, arg) in args {
+                collect_properties(arg, found);
+            }
+        }
+        Expr::StructureConstructor { args, .. } => {
+            for (_, arg) in args {
+                collect_properties(arg, found);
+            }
+        }
+        Expr::If {
+            cond,
+            then_branch,
+            else_branch,
+        } => {
+            for part in [cond, then_branch, else_branch] {
+                collect_properties(part, found);
+            }
+        }
+        Expr::Binary { left, right, .. } => {
+            collect_properties(left, found);
+            collect_properties(right, found);
+        }
+    }
+}

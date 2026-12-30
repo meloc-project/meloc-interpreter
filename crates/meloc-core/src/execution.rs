@@ -4,7 +4,7 @@ use crate::error::{MelocDiagnostic, Result};
 use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
 use crate::model::{Module, StaticAccess, Structure};
-use crate::validation::validate_module_with_statics;
+use crate::validation::{deriveds_in_order, validate_module_with_statics};
 use crate::value::RuntimeValue;
 use std::collections::BTreeMap;
 
@@ -53,10 +53,10 @@ pub fn execute_module(
         }
     }
 
-    // Evaluate derived properties in declaration order; each can see
-    // inputs, statics and previously evaluated deriveds.
+    // Each derived property can see inputs, statics and the deriveds that its
+    // formula uses, which are evaluated first.
     let mut deriveds: BTreeMap<String, RuntimeValue> = BTreeMap::new();
-    for derived in &module.derived {
+    for derived in deriveds_in_order(module)? {
         let mut ctx =
             EvalContext::with_statics(resolved.clone(), statics.clone(), structures.clone())
                 .with_selects(&module.selects);

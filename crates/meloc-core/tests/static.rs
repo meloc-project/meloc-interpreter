@@ -69,7 +69,7 @@ inputs:
 }
 
 #[test]
-fn static_value_cannot_reference_inputs_or_later_statics() {
+fn static_value_cannot_reference_inputs() {
     // static referencing an input name is unknown because inputs load later
     let src = r#"doctype: meloc@0.1.0/module
 name: t
@@ -82,24 +82,6 @@ inputs:
     -
         name: extra
         type: number
-output:
-    type: number
-    formula: x
-"#;
-    assert!(validate_module(&module(src)).is_err());
-
-    // static referencing a later static is unknown
-    let src = r#"doctype: meloc@0.1.0/module
-name: t
-static:
-    -
-        name: x
-        type: number
-        value: y
-    -
-        name: y
-        type: number
-        value: 1
 output:
     type: number
     formula: x

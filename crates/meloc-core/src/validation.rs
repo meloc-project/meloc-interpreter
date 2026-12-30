@@ -1,9 +1,10 @@
 //! Validation for Meloc modules (MVP scope).
 
 use crate::error::{DiagnosticKind, MelocDiagnostic, Result};
+use crate::formula::order::calculation_order;
 use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
-use crate::model::{Module, Structure};
+use crate::model::{Derived, Module, Structure};
 use crate::native::{NATIVES, STRUCTURE};
 use crate::value::RuntimeValue;
 use std::collections::BTreeMap;
@@ -47,7 +48,13 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
         .map(|s| (s.name.clone(), s))
         .collect();
     let mut env = TypeEnv::new(&structures, &module.selects);
-    for property in &module.statics {
+    let formulas: Vec<_> = module
+        .statics
+        .iter()
+        .map(|p| (p.name.as_str(), p.value.as_str()))
+        .collect();
+    for position in calculation_order("static", &formulas)? {
+        let property = &module.statics[position];
         check_formula_type(
             &format!("static '{}'", property.name),
             "value",
@@ -80,6 +87,17 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
         statics.insert(property.name.clone(), value);
     }
     Ok(statics)
+}
+
+/// The derived properties in the order in which they must be calculated.
+pub(crate) fn deriveds_in_order(module: &Module) -> Result<Vec<&Derived>> {
+    let formulas: Vec<_> = module
+        .derived
+        .iter()
+        .map(|d| (d.name.as_str(), d.formula.as_str()))
+        .collect();
+    let order = calculation_order("derived", &formulas)?;
+    Ok(order.into_iter().map(|p| &module.derived[p]).collect())
 }
 
 pub fn validate_module(module: &Module) -> Result<()> {
@@ -177,7 +195,7 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
 
     let statics = resolve_statics(module)?;
 
-    // Derived formulas see the statics, the inputs and the deriveds above them.
+    // Derived formulas see the statics, the inputs and the other deriveds.
     let mut env = TypeEnv::new(&structures_map, &module.selects);
     for property in &module.statics {
         env.declare(&property.name, &property.type_expr);
@@ -223,6 +241,8 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
                 "derived formula must not be empty",
             ));
         }
+    }
+    for derived in deriveds_in_order(module)? {
         check_formula_type(
             &format!("derived '{}'", derived.name),
             "formula",

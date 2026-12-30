@@ -242,7 +242,7 @@ fn errors_that_depend_on_values_are_left_to_execution() {
 }
 
 #[test]
-fn deriveds_are_checked_in_order() {
+fn deriveds_are_checked_with_the_types_of_the_others() {
     let source = |first: &str, second: &str| {
         format!(
             "{PROPERTIES}derived:\n  -\n    name: known\n    type: list(text)?\n    formula: {first}\n  -\n    name: lengths\n    type: list(number)?\n    formula: {second}\noutput:\n  type: list(number)?\n  formula: lengths\n"

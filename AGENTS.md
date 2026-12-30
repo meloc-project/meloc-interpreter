@@ -307,9 +307,9 @@ The field `derived` defines calculated properties. It is optional and contains a
 - `name`: mandatory. Admits a safe name. Unique within the module.
 - `type`: mandatory. Admits a type expression: `assertion`, `number`, `text`, `list(...)`, another structure name, or any of those with the optional modifier (`?`).
 - `access`: optional. Admits `open` or `private`. Default is `open`. Private properties are left out of the `ExecutionResult`.
-- `formula`: mandatory. Admits a formula expression that can reference `static`, `input`, previously declared `derived` properties and `structures`.
+- `formula`: mandatory. Admits a formula expression that can reference `static`, `input`, other `derived` properties and `structures`.
 
-Derived properties are loaded and calculated in declaration order, after `static` and `inputs` and before `output`. Each derived formula can reference any property above it, including previously calculated derived values.
+Derived properties are calculated after `static` and `inputs` and before `output`. They can be declared in any order: each one is calculated after the properties that its formula uses, and a cycle makes the module invalid.
 
 > **MVP note:** `derived` is implemented in the interpreter for spec 0.1.0.
 
@@ -353,7 +353,8 @@ Justification: the type is the only thing that says whether a value may be missi
 
 #### 18.5. Derived properties
 - `derived` is calculated after `static` and `inputs`, before `output`.
-- Each derived formula can reference statics, inputs, previously declared deriveds, and structures.
+- Each derived formula can reference statics, inputs, other deriveds, and structures.
+- Declaration order is free in `static` and `derived`: `formula/order.rs` calculates each property after the ones its formula uses, and rejects cycles during validation.
 - Derived names must be unique within the module and cannot collide with other property names.
 
 #### 18.6. Native properties and functions added for structures and lists

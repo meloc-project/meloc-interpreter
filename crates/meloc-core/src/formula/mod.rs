@@ -3,6 +3,7 @@
 pub mod evaluator;
 pub mod lexer;
 pub mod native;
+pub(crate) mod order;
 pub mod parser;
 pub(crate) mod types;
 
