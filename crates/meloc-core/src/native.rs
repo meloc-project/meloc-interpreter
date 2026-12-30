@@ -56,7 +56,7 @@ pub const NATIVES: &[NativeDef] = &[
         name: "round",
         kind: NativeKind::Property,
         signature: "number.round → number",
-        summary: "Round to the nearest integer.",
+        summary: "Round to the nearest integer; ties move away from zero.",
         example: "8.75.round",
     },
     NativeDef {
@@ -137,7 +137,7 @@ pub const NATIVES: &[NativeDef] = &[
         name: "modulo",
         kind: NativeKind::Function,
         signature: "number.modulo(by: number) → number",
-        summary: "Remainder of division.",
+        summary: "Remainder of division, with the sign of the divisor.",
         example: "7.modulo(3)",
     },
     NativeDef {
@@ -175,7 +175,7 @@ pub const NATIVES: &[NativeDef] = &[
     NativeDef {
         type_name: NUMBER,
         name: "with-thousand-separators",
-        kind: NativeKind::Function,
+        kind: NativeKind::Property,
         signature: "number.with-thousand-separators → text",
         summary: "Text form with ISO thousand separators (groups of three).",
         example: "4500000000.with-thousand-separators",
@@ -186,7 +186,7 @@ pub const NATIVES: &[NativeDef] = &[
         name: "count",
         kind: NativeKind::Property,
         signature: "text.count → number",
-        summary: "Number of Unicode characters.",
+        summary: "Number of characters, as a person sees them.",
         example: "\"hello\".count",
     },
     NativeDef {

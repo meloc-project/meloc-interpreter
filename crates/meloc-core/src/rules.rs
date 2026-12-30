@@ -104,7 +104,10 @@ impl Rules {
         let whole = |n: usize| BigRational::from_integer(n.into());
         let (subject, actual) = match value {
             RuntimeValue::Number(n) => ("value", n.clone()),
-            RuntimeValue::Text(text) => ("count", whole(text.chars().count())),
+            RuntimeValue::Text(text) => (
+                "count",
+                whole(crate::formula::native::characters(text).count()),
+            ),
             RuntimeValue::List(items) => ("count", whole(items.len())),
             _ => return Ok(()),
         };

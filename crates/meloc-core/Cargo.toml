@@ -13,3 +13,4 @@ nested-text = { workspace = true }
 num-rational = "0.4.2"
 num-bigint = "0.4"
 num-traits = "0.2.19"
+unicode-segmentation = "1"

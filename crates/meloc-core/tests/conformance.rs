@@ -183,3 +183,156 @@ fn values_that_are_too_big_are_rejected() {
     );
     assert_eq!(formula("number", "1.power(1000000)").unwrap(), "1");
 }
+
+#[test]
+fn operations_follow_their_precedence() {
+    for (source, expected) in [
+        ("yes or yes and no", "yes"),
+        ("(yes or yes) and no", "no"),
+        ("not yes and no", "no"),
+        ("not no or yes", "yes"),
+        ("not (yes and no)", "yes"),
+        ("1 < 2 = yes", "yes"),
+        ("1 = 1 and 2 > 1", "yes"),
+        ("(not yes) = no", "yes"),
+        ("not (yes = none)", "yes"),
+        ("(not yes) = none", "no"),
+        ("yes = not no", "yes"),
+        ("not not yes", "yes"),
+        ("not \"a\".contains(\"b\")", "yes"),
+    ] {
+        assert_eq!(formula("assertion", source).unwrap(), expected, "{source}");
+    }
+    for source in [
+        "not yes = no",
+        "not 1 = 2",
+        "not 1 != 2",
+        "not 1 > 2",
+        "not 1 <= 2",
+        "not not yes = no",
+        "yes = not no = yes",
+        "yes and not yes = no",
+        "not (yes) = no",
+    ] {
+        let err = formula("assertion", source).unwrap_err().to_string();
+        assert!(err.contains("needs parentheses"), "{source}: {err}");
+    }
+}
+
+#[test]
+fn chained_equalities_need_parentheses() {
+    for source in [
+        "1 = 1 = 1",
+        "1 != 2 = yes",
+        "1 = 1 != no",
+        "1 = 1 = 1 and yes",
+    ] {
+        let err = formula("assertion", source).unwrap_err().to_string();
+        assert!(
+            err.contains("chained equalities need parentheses"),
+            "{source}: {err}"
+        );
+    }
+    for (source, expected) in [
+        ("(1 = 1) = 1", "no"),
+        ("(1 = 1) = yes", "yes"),
+        ("1 = 1 and 1 = 1", "yes"),
+        ("yes = (1 = 1)", "yes"),
+    ] {
+        assert_eq!(formula("assertion", source).unwrap(), expected, "{source}");
+    }
+}
+
+#[test]
+fn logic_operations_skip_the_side_they_do_not_need() {
+    for (source, expected) in [
+        ("no and 1.divide(0) = 1", "no"),
+        ("yes or 1.divide(0) = 1", "yes"),
+        ("no and 1.divide(0) = 1 or yes", "yes"),
+    ] {
+        assert_eq!(formula("assertion", source).unwrap(), expected, "{source}");
+    }
+    for source in ["yes and 1.divide(0) = 1", "no or 1.divide(0) = 1"] {
+        assert!(formula("assertion", source).is_err(), "{source}");
+    }
+    // the types of both sides are always checked
+    for source in ["no and 1", "yes or 1"] {
+        let err = formula("assertion", source).unwrap_err().to_string();
+        assert!(err.contains("expects [assertion]"), "{source}: {err}");
+    }
+}
+
+#[test]
+fn number_details() {
+    for (source, expected) in [
+        ("7.modulo(3)", "1"),
+        ("(-7).modulo(3)", "2"),
+        ("7.modulo(-3)", "-2"),
+        ("(-7).modulo(-3)", "-1"),
+        ("(-6).modulo(3)", "0"),
+        ("(-5.5).modulo(2)", "0.5"),
+        ("2.5.round", "3"),
+        ("(-2.5).round", "-3"),
+        ("0.125.round-to(2)", "0.13"),
+        ("(-0.125).round-to(2)", "-0.13"),
+        ("0.power(0)", "1"),
+        ("\"-8.75\".as-number", "-8.75"),
+    ] {
+        assert_eq!(formula("number", source).unwrap(), expected, "{source}");
+    }
+    for source in [
+        "\" 5\".as-number",
+        "\"5 \".as-number",
+        "\"- 5\".as-number",
+        "\"1 000\".as-number",
+    ] {
+        assert!(formula("number", source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn characters_are_what_a_person_sees() {
+    for text in ["a", "ñ", "n\u{303}", "🍑", "👨‍👩‍👧", "🇪🇸", "👍🏽"] {
+        assert_eq!(
+            formula("number", &format!("\"{text}\".count")).unwrap(),
+            "1",
+            "{text}"
+        );
+        let list = formula("list(text)", &format!("\"{text}b\".as-list")).unwrap();
+        assert_eq!(list, format!("list({text}, b)"));
+        run(&format!(
+            "static:\n  -\n    name: a\n    type: text\n    value: \"{text}\"\n    rules:\n      count: 1\n"
+        ))
+        .unwrap();
+    }
+}
+
+#[test]
+fn attributes_do_not_accept_parentheses() {
+    for source in [
+        "1.round()",
+        "\"a\".count()",
+        "list(1).sum()",
+        "1.with-thousand-separators()",
+    ] {
+        let err = formula("number", source).unwrap_err().to_string();
+        assert!(
+            err.contains("does not accept parentheses"),
+            "{source}: {err}"
+        );
+    }
+    let point = format!(
+        "structures:\n  -\n    name: point\n    {}",
+        structure(&[("x", "number")])
+    );
+    for source in ["point(1).x()", "point(1).values().sum"] {
+        let err = run(&format!(
+            "{point}output:\n  type: number\n  formula: {source}\n"
+        ))
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("does not accept parentheses"),
+            "{err}"
+        );
+    }
+}

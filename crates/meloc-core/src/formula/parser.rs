@@ -164,31 +164,25 @@ impl Parser {
     }
 
     fn parse_equality(&mut self) -> Result<Expr> {
-        let mut left = self.parse_comparison()?;
-        loop {
-            match self.peek() {
-                Token::Equals => {
-                    self.advance();
-                    let right = self.parse_comparison()?;
-                    left = Expr::Binary {
-                        op: BinOp::Equals,
-                        left: Box::new(left),
-                        right: Box::new(right),
-                    };
-                }
-                Token::NotEquals => {
-                    self.advance();
-                    let right = self.parse_comparison()?;
-                    left = Expr::Binary {
-                        op: BinOp::NotEquals,
-                        left: Box::new(left),
-                        right: Box::new(right),
-                    };
-                }
-                _ => break,
-            }
+        let left = self.parse_comparison()?;
+        let op = match self.peek() {
+            Token::Equals => BinOp::Equals,
+            Token::NotEquals => BinOp::NotEquals,
+            _ => return Ok(left),
+        };
+        self.advance();
+        let right = self.parse_comparison()?;
+        if matches!(self.peek(), Token::Equals | Token::NotEquals) {
+            return Err(MelocDiagnostic::invalid_module(
+                "chained equalities need parentheses: \
+                 write '(a = b) = c', or 'a = b and b = c' to compare all of them",
+            ));
         }
-        Ok(left)
+        Ok(Expr::Binary {
+            op,
+            left: Box::new(left),
+            right: Box::new(right),
+        })
     }
 
     fn parse_comparison(&mut self) -> Result<Expr> {
@@ -218,6 +212,15 @@ impl Parser {
         {
             self.advance();
             let operand = self.parse_unary()?;
+            if matches!(
+                self.peek(),
+                Token::Equals | Token::NotEquals | Token::Gt | Token::Gte | Token::Lt | Token::Lte
+            ) {
+                return Err(MelocDiagnostic::invalid_module(
+                    "'not' next to a comparison needs parentheses: \
+                     write '(not a) = b' or 'not (a = b)'",
+                ));
+            }
             return Ok(Expr::Not(Box::new(operand)));
         }
         self.parse_postfix()

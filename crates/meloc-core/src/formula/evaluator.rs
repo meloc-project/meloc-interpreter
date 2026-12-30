@@ -242,6 +242,12 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
         }
         Expr::Binary { op, left, right } => {
             let l = eval(left, ctx)?;
+            // the right side is not needed when the left one decides
+            if let (BinOp::And, RuntimeValue::Assertion(false))
+            | (BinOp::Or, RuntimeValue::Assertion(true)) = (op, &l)
+            {
+                return Ok(l);
+            }
             let r = eval(right, ctx)?;
             apply_binary(*op, l, r)
         }

@@ -374,10 +374,6 @@ fn replace_can_limit_count_and_aliases_work() {
             r#""banana".replace(occurrence: "a", replacement: "o", count: 2)"#,
             "bonona",
         ),
-        (
-            r#""banana".replace(occurrence: "a", replacement: "o", count: 0)"#,
-            "banana",
-        ),
         (r#""banana".replace-first("a", "o")"#, "bonana"),
         (r#""banana".replace-all("a", "o")"#, "bonono"),
         ("list(1, 1, 2, 1).replace(1, 9)", "list(9, 9, 2, 9)"),
@@ -385,10 +381,6 @@ fn replace_can_limit_count_and_aliases_work() {
         (
             "list(1, 1, 2, 1).replace(occurrence: 1, replacement: 9, count: 2)",
             "list(9, 9, 2, 1)",
-        ),
-        (
-            "list(1, 1, 2, 1).replace(occurrence: 1, replacement: 9, count: 0)",
-            "list(1, 1, 2, 1)",
         ),
         ("list(1, 1, 2, 1).replace-all(1, 9)", "list(9, 9, 2, 9)"),
     ];
@@ -398,6 +390,8 @@ fn replace_can_limit_count_and_aliases_work() {
     assert_invalid("\"banana\".replace(\"a\", \"o\", -1)");
     assert_invalid("\"banana\".replace(\"a\", \"o\", 1.5)");
     assert_invalid("list(1, 1).replace(1, 2, -1)");
+    assert_invalid("\"banana\".replace(\"a\", \"o\", 0)");
+    assert_invalid("list(1, 1).replace(1, 2, 0)");
     assert_invalid("list(1, 1).replace(1, 2, 1.5)");
 }
 

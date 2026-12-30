@@ -3,6 +3,7 @@
 use crate::error::{MelocDiagnostic, Result};
 use crate::value::RuntimeValue;
 use num_rational::BigRational;
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::evaluator::{
     EvalContext, as_assertion, eval, eval_arg, eval_optional_arg, parse_rational, rat, values_equal,
@@ -29,13 +30,13 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
         },
         RuntimeValue::Text(s) => match name {
             "count" => Ok(RuntimeValue::Number(BigRational::new(
-                num_bigint::BigInt::from(s.chars().count()),
+                num_bigint::BigInt::from(characters(s).count()),
                 num_bigint::BigInt::from(1),
             ))),
             "trimmed" => Ok(RuntimeValue::Text(s.trim().to_string())),
             "spaces-collapsed" => Ok(RuntimeValue::Text(collapse_spaces(s))),
             "as-list" => Ok(RuntimeValue::List(
-                s.chars()
+                characters(s)
                     .map(|c| RuntimeValue::Text(c.to_string()))
                     .collect(),
             )),
@@ -44,12 +45,16 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
             "uppercase" => Ok(RuntimeValue::Text(s.to_uppercase())),
             "capitalized" => Ok(RuntimeValue::Text(capitalize(s))),
             "as-number" => {
-                let n = parse_rational(s).map_err(|_| {
+                let number = if s.contains(char::is_whitespace) {
+                    None
+                } else {
+                    parse_rational(s).ok()
+                };
+                number.map(RuntimeValue::Number).ok_or_else(|| {
                     MelocDiagnostic::type_mismatch(format!(
                         "text '{s}' cannot be interpreted as number"
                     ))
-                })?;
-                Ok(RuntimeValue::Number(n))
+                })
             }
             "as-assertion" => match s.as_str() {
                 "yes" => Ok(RuntimeValue::Assertion(true)),
@@ -157,7 +162,8 @@ pub(crate) fn call_method(
             if a == rat(0) {
                 return Err(MelocDiagnostic::invalid_module("modulo by zero"));
             }
-            Ok(RuntimeValue::Number(n.clone() % a))
+            // the result has the sign of the divisor
+            Ok(RuntimeValue::Number((n.clone() % &a + &a) % a))
         }
         (RuntimeValue::Number(n), "root") => {
             let degree = eval_arg(args, "degree", 0, ctx)?;
@@ -669,11 +675,16 @@ fn with_thousand_separators(n: &BigRational) -> String {
     }
 }
 
+/// The characters of a text as a person sees them: extended grapheme clusters.
+pub(crate) fn characters(text: &str) -> impl Iterator<Item = &str> {
+    text.graphemes(true)
+}
+
 fn replacement_count(value: &RuntimeValue) -> Result<usize> {
     let value = as_number(value)?;
-    if !value.is_integer() || value < rat(0) {
+    if !value.is_integer() || value < rat(1) {
         return Err(MelocDiagnostic::type_mismatch(
-            "replacement count must be a non-negative whole number",
+            "replacement count must be a whole number greater than or equal to 1",
         ));
     }
     num_traits::ToPrimitive::to_usize(&value)

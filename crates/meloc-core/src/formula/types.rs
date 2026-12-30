@@ -404,6 +404,7 @@ fn native_call(
     let params = head.split_once('(').map(|(_, p)| &p[..p.len() - 1]);
     let args = match (params, args) {
         (Some(_), None) => return invalid(format!("{what} requires its inputs in parentheses")),
+        (None, Some(_)) => return invalid(format!("{what} does not accept parentheses")),
         (_, args) => args.unwrap_or(&[]),
     };
 
@@ -485,8 +486,8 @@ fn structure_property(
     let Some(def) = env.structures.get(structure) else {
         return invalid(format!("unknown structure '{structure}'"));
     };
-    if args.is_some_and(|args| !args.is_empty()) {
-        return invalid(format!("'{structure}.{name}' does not accept inputs"));
+    if args.is_some() {
+        return invalid(format!("'{structure}.{name}' does not accept parentheses"));
     }
     if let Some(property) = def.properties.iter().find(|p| p.name == name) {
         return Ok(Type::parse(&property.type_expr));

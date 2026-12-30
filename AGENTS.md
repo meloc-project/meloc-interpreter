@@ -471,7 +471,7 @@ Numbers provide the following native properties and functions:
 - `divide(by: number) → number`: performs an exact arithmetic division; division by zero is an error.
 - `is-even → assertion`: returns if the number is even. Returns an assertion.
 - `is-odd → assertion`: returns if the number is odd. Returns an assertion.
-- `modulo(by: number) → number`: retrieves the remainder from the division by the specified number; a zero divisor is an error.
+- `modulo(by: number) → number`: retrieves the remainder from the division by the specified number, with the sign of the divisor; a zero divisor is an error.
 - `multiply(number: number) → number`: performs an arithmetic multiplication.
 - `power(of: number) → number`: performs an integer exponentiation; the exponent must be a whole number.
 - `root(degree: number) → number`: gets the exact nth root; the degree must be a positive whole number and a non-exact root is an error.
@@ -562,7 +562,7 @@ The special values for indicating value existence are specified with the keyword
 
 There are three operation categories:
 
-- Logic: `and`, `or`, `not`. They only work with assertions.
+- Logic: `and`, `or`, `not`. They only work with assertions. `and` and `or` skip their right side when the left one decides. `not` next to an equality or a comparison needs parentheses: `(not a) = b` or `not (a = b)`. Chained equalities (`a = b = c`) need them too.
 - Equality: `=`, `!=`. They work with any kind of value, including none/some.
 - Comparison: `>`, `>=`, `<=`, `<`. They only work with numbers.
 
