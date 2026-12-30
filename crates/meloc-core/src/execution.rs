@@ -34,11 +34,6 @@ pub fn execute_module(
         if let Some(raw) = provided.get(&input.name) {
             let value = parse_input_value(&input.type_expr, raw, module, &statics, &structures)?;
             resolved.insert(input.name.clone(), value);
-        } else if let Some(default_formula) = &input.default_value {
-            let ctx =
-                EvalContext::with_statics(resolved.clone(), statics.clone(), structures.clone());
-            let value = evaluate_formula(default_formula, &ctx)?;
-            resolved.insert(input.name.clone(), value);
         } else if is_optional_type(&input.type_expr) {
             resolved.insert(input.name.clone(), RuntimeValue::None);
         } else {

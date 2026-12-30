@@ -102,13 +102,21 @@ pub(crate) fn eval(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
 
 fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
     match expr {
-        Expr::Literal(v) => {
-            if let RuntimeValue::Text(s) = v {
-                // interpolation
-                interpolate_text(s, ctx)
-            } else {
-                Ok(v.clone())
+        Expr::Literal(v) => Ok(v.clone()),
+        Expr::InterpolatedText(parts) => {
+            let mut result = String::new();
+            for part in parts {
+                match eval(part, ctx)? {
+                    RuntimeValue::Text(text) => result.push_str(&text),
+                    value => {
+                        return Err(MelocDiagnostic::type_mismatch(format!(
+                            "{} cannot be interpolated into a text",
+                            runtime_type_name(&value)
+                        )));
+                    }
+                }
             }
+            Ok(RuntimeValue::Text(result))
         }
         Expr::Property(name) => {
             if name == "it" {
@@ -244,47 +252,6 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
             }
         }
     }
-}
-
-pub(crate) enum TextPart {
-    Literal(String),
-    Formula(String),
-}
-
-/// Splits a text literal into plain text and `{formula}` interpolations.
-pub(crate) fn text_parts(text: &str) -> Result<Vec<TextPart>> {
-    let mut parts = Vec::new();
-    let mut rest = text;
-    while let Some((literal, after)) = rest.split_once('{') {
-        let Some((formula, after)) = after.split_once('}') else {
-            return Err(MelocDiagnostic::invalid_module(
-                "unterminated interpolation in text",
-            ));
-        };
-        parts.push(TextPart::Literal(literal.to_string()));
-        parts.push(TextPart::Formula(formula.trim().to_string()));
-        rest = after;
-    }
-    parts.push(TextPart::Literal(rest.to_string()));
-    Ok(parts)
-}
-
-fn interpolate_text(text: &str, ctx: &EvalContext) -> Result<RuntimeValue> {
-    let mut result = String::new();
-    for part in text_parts(text)? {
-        match part {
-            TextPart::Literal(literal) => result.push_str(&literal),
-            TextPart::Formula(formula) => match evaluate_formula(&formula, ctx)? {
-                RuntimeValue::None => {
-                    return Err(MelocDiagnostic::type_mismatch(format!(
-                        "'{{{formula}}}' is none and cannot be converted into text"
-                    )));
-                }
-                value => result.push_str(&value.to_text()),
-            },
-        }
-    }
-    Ok(RuntimeValue::Text(result))
 }
 
 pub(crate) fn as_assertion(value: &RuntimeValue) -> Result<bool> {

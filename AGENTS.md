@@ -255,11 +255,10 @@ The field `version` indicates the version number for the module. It is optional 
 
 ### 13. Module Inputs
 
-The field `inputs` defines the structured info that the module receives when being executed. It is optional and contains a **list of properties**, which include up to three subfields:
+The field `inputs` defines the structured info that the module receives when being executed. It is optional and contains a **list of properties**, which include two subfields:
 
 - `name`: mandatory. Admits a safe name.
-- `type`: mandatory. Admits a type expression.
-- `default-value`: only valid if the type is optional, in which case it is mandatory. Admits a formula expression.
+- `type`: mandatory. Admits a type expression. If it is optional (`?`), the input may be omitted.
 
 ### 14. Module Output
 
@@ -328,10 +327,10 @@ When the module output is `text`, the CLI prints the raw text (no quotes, no Mel
 
 Justification: the core must return values as-is; the CLI is responsible for console formatting.
 
-#### 18.3. `default-value` and optional types
-`default-value` is **only** valid when the input type ends with `?` (optional), and in that case it is **mandatory**. Non-optional types (`person`, `number`, `text`, etc.) cannot have `default-value`. This applies to structures too: `person?` **must** have `default-value`; `person` **must not**.
+#### 18.3. Optional inputs
+An input whose type ends with `?` may be omitted, and then its value is `none`: omitting it and providing `none` are equivalent. This applies to structures too. Non-optional inputs must always receive a value from the caller. There is no `default-value` field.
 
-Justification: optional types can be absent (`none`), so they need a default; non-optional types must always receive a value from the caller.
+Justification: the type is the only thing that says whether a value may be missing. What to use in that case is decided by a formula: `if person = some then person else "world"`, declared as a derived property when several formulas need it.
 
 #### 18.4. Structures
 - `structures` is a top-level module field.
@@ -356,7 +355,9 @@ Justification: optional types can be absent (`none`), so they need a default; no
 - `text.with-thousand-separators`: property; parses the text as a number and formats it with ISO thousand separators.
 
 #### 18.7. Text literal escapes in formulas
-Text literals in formulas support `\n` (real newline, U+000A), `\\` (backslash), and `\"` (double quote). The escape is parsed by the formula lexer; `to_meloc()` re-escapes real newlines back to `\n` so the output is re-parseable.
+Text literals in formulas support `\n` (real newline, U+000A), `\\` (backslash), `\"` (double quote), `\{` and `\}` (literal braces). The escape is parsed by the formula lexer; `to_meloc()` re-escapes them so the output is re-parseable.
+
+An interpolation `{x}` is parsed as `x.as-text` (section 6.1 of the spec), so it needs no rules of its own: optional values and structures are rejected during validation. Quotes inside an interpolation are escaped, interpolations cannot be nested, and an unescaped `}` outside of one is an error.
 
 #### 18.8. Empty values
 - `""` and `list()` are other ways to write `none`. Any formula that would produce an empty text or list resolves to `none`.
@@ -372,8 +373,6 @@ Text literals in formulas support `\n` (real newline, U+000A), `\\` (backslash),
 - Errors that depend on values, such as a division by zero, are reported during execution.
 
 #### 18.10. Open decisions (pending confirmation)
-- **Inputs with `default-value`**: an input of type `T?` keeps that type inside formulas, even when its `default-value` is not `none`, so it must be checked with `if input = some` before using its attributes. A proposal to treat it as `T` is under discussion.
-- **Text interpolation**: `"Hello, {name}!"` is implemented but not defined in the spec yet. Optional values are accepted during validation and a `none` value is an error during execution.
 - **ISO thousand separator character**: currently a normal space (U+0020). Should it be a narrow no-break space (U+200A) instead? Suggestion: keep U+0020 for simplicity and compatibility.
 - **Canonical `Structure` output form**: currently `name(prop: value, ...)`. Is this the definitive form? Suggestion: yes, it is consistent with constructor syntax.
 - **`access` field on `derived`**: not implemented in MVP (deriveds are read-only). Suggestion: keep it that way until `data`/`actions` are implemented.
@@ -400,7 +399,7 @@ The MVP interpreter validates type expressions only: rule fields are specified h
 
 ### 9.OLD. Formulas
 
-A formula is the most powerful expression in Meloc. It is used in the common fields `formula`, `default-value` and `initial-value` to indicate how a specific value should be calculated. Formulas allow:
+A formula is the most powerful expression in Meloc. It is used in the common fields `formula` and `initial-value` to indicate how a specific value should be calculated. Formulas allow:
 
 - Using values of any type, including `none` and `some`.
 - Referencing other properties in its scope.
@@ -434,7 +433,7 @@ Nesting it expressions is possible, but each `it` is local to the function call 
 
 Assertions are specified with the keyword `assertion` and admit only two values: `yes` or `no`. Equality operations are allowed.
 
-When using default values, optional assertion properties are encouraged to fall for `no`. Example: `some-action()` means that the hidden input attribute `some-assertion` is `no`, so that you only need to write `some-action(some-assertion: yes)` to enable it.
+Optional assertion properties are encouraged to fall for `no`. Example: `some-action()` means that the hidden input attribute `some-assertion` is `no`, so that you only need to write `some-action(some-assertion: yes)` to enable it.
 
 There are no specific rules for assertions.
 
@@ -507,7 +506,7 @@ Texts provide the following native properties and functions:
 - `uppercase → text`: returns the text in uppercase.
 - `with-thousand-separators → text`: parses the text as a number and formats it with ISO thousand separators (groups of three digits separated by a space); sign and fractional part are preserved.
 
-Text literals in formulas support the escape sequence `\n`, which is interpreted as a real newline character (U+000A) when the formula is evaluated. Backslash and double-quote are escaped as `\\` and `\"` respectively.
+Text literals in formulas support the escape sequence `\n`, which is interpreted as a real newline character (U+000A) when the formula is evaluated. Backslash, double-quote and braces are escaped as `\\`, `\"`, `\{` and `\}` respectively.
 
 ### 14.OLD. Lists
 
@@ -598,20 +597,19 @@ name: hello
 
 output:
   type: text
-  formula: "Hello, {person}!"
+  formula: if person = some then "Hello, {person}!" else "Hello, world!"
 
 inputs:
   -
     name: person
     type: text?
-    default-value: "world"
 ```
 
 Comparison to Python:
 
 ```python
-def hello(person="world"):
-    return f"Hello, {person}!"
+def hello(person=None):
+    return f"Hello, {person}!" if person else "Hello, world!"
 ```
 
 ### (b) tic-tac-toe.yaml

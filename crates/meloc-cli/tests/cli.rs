@@ -25,16 +25,15 @@ const HELLO: &str = r#"doctype: meloc@0.0.0/module
 name: hello
 output:
     type: text
-    formula: "Hello, {person}!"
+    formula: if person = some then "Hello, {person}!" else "Hello, world!"
 inputs:
     -
         name: person
         type: text?
-        default-value: "world"
 "#;
 
 #[test]
-fn executes_module_with_defaults_and_inputs() {
+fn executes_module_with_and_without_inputs() {
     let path = temp_meloc("hello", HELLO);
     let arg = path.to_str().unwrap().to_string();
 

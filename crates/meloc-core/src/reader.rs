@@ -29,13 +29,17 @@ fn required_text(pairs: &[(String, Value)], key: &str) -> Result<String> {
 fn parse_input(pairs: &[(String, Value)]) -> Result<Input> {
     let mut name = None;
     let mut type_expr = None;
-    let mut default_value = None;
 
     for (key, value) in pairs {
         match key.as_str() {
             "name" => name = Some(as_text(value, "input.name")?),
             "type" => type_expr = Some(as_text(value, "input.type")?),
-            "default-value" => default_value = Some(as_text(value, "input.default-value")?),
+            "default-value" => {
+                return Err(invalid(
+                    "'default-value' does not exist: an omitted optional input is none; \
+                     use a formula such as 'if input = some then input else ...'",
+                ));
+            }
             other => return Err(invalid(format!("unexpected field '{other}' in input"))),
         }
     }
@@ -43,7 +47,6 @@ fn parse_input(pairs: &[(String, Value)]) -> Result<Input> {
     Ok(Input {
         name: name.ok_or_else(|| invalid("missing required field 'input.name'"))?,
         type_expr: type_expr.ok_or_else(|| invalid("missing required field 'input.type'"))?,
-        default_value,
     })
 }
 

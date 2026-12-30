@@ -46,7 +46,9 @@ impl RuntimeValue {
                 let escaped = s
                     .replace('\\', "\\\\")
                     .replace('\n', "\\n")
-                    .replace('"', "\\\"");
+                    .replace('"', "\\\"")
+                    .replace('{', "\\{")
+                    .replace('}', "\\}");
                 format!("\"{}\"", escaped)
             }
             RuntimeValue::List(items) => {

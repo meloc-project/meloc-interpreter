@@ -25,12 +25,11 @@ doctype: meloc@0.0.0/module
 name: hello
 output:
     type: text
-    formula: "Hello, {person}!"
+    formula: if person = some then "Hello, {person}!" else "Hello, world!"
 inputs:
     -
         name: person
         type: text?
-        default-value: "world"
 ```
 
 ```bash

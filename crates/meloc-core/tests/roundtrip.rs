@@ -32,6 +32,7 @@ fn text_roundtrip_with_escapes() {
     roundtrip(RuntimeValue::Text("Hello, world!".into()));
     roundtrip(RuntimeValue::Text("Hello, my \"amigo\"!".into()));
     roundtrip(RuntimeValue::Text("back\\slash and \"quote\"".into()));
+    roundtrip(RuntimeValue::Text("{braces} and \\{both}".into()));
 }
 
 #[test]

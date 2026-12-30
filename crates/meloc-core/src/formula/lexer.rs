@@ -2,10 +2,18 @@
 
 use crate::error::{MelocDiagnostic, Result};
 
+/// A piece of a text literal.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum TextPart {
+    Literal(String),
+    /// The source of an interpolated formula: `{formula}`.
+    Formula(String),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Token {
     Number(String),
-    Text(String),
+    Text(Vec<TextPart>),
     Ident(String),
     LParen,
     RParen,
@@ -36,40 +44,7 @@ pub(crate) fn tokenize(source: &str) -> Result<Vec<Token>> {
             continue;
         }
         if c == '"' {
-            // read until closing quote, honoring \" escape
-            pos += 1;
-            let mut content = String::new();
-            let mut closed = false;
-            while pos < chars.len() {
-                if chars[pos] == '"' {
-                    closed = true;
-                    pos += 1;
-                    break;
-                }
-                if chars[pos] == '\\' && pos + 1 < chars.len() && chars[pos + 1] == '"' {
-                    content.push('"');
-                    pos += 2;
-                    continue;
-                }
-                if chars[pos] == '\\' && pos + 1 < chars.len() && chars[pos + 1] == '\\' {
-                    content.push('\\');
-                    pos += 2;
-                    continue;
-                }
-                if chars[pos] == '\\' && pos + 1 < chars.len() && chars[pos + 1] == 'n' {
-                    content.push('\n');
-                    pos += 2;
-                    continue;
-                }
-                content.push(chars[pos]);
-                pos += 1;
-            }
-            if !closed {
-                return Err(MelocDiagnostic::invalid_module(
-                    "unterminated text literal in formula",
-                ));
-            }
-            tokens.push(Token::Text(content));
+            tokens.push(Token::Text(read_text(&chars, &mut pos)?));
             continue;
         }
         if c.is_ascii_digit() {
@@ -189,4 +164,62 @@ pub(crate) fn tokenize(source: &str) -> Result<Vec<Token>> {
 
     tokens.push(Token::Eof);
     Ok(tokens)
+}
+
+/// Reads a text literal, from its opening quote to its closing one.
+fn read_text(chars: &[char], pos: &mut usize) -> Result<Vec<TextPart>> {
+    let invalid = |message: &str| Err(MelocDiagnostic::invalid_module(message));
+    let mut parts = Vec::new();
+    let mut content = String::new();
+    let mut in_formula = false;
+    *pos += 1;
+    while let Some(&c) = chars.get(*pos) {
+        *pos += 1;
+        match (c, chars.get(*pos)) {
+            ('\\', Some(&escaped @ ('"' | '\\' | 'n' | '{' | '}'))) => {
+                *pos += 1;
+                match escaped {
+                    'n' => content.push('\n'),
+                    // braces stay escaped for the texts inside the formula
+                    '{' | '}' if in_formula => content.extend(['\\', escaped]),
+                    _ => content.push(escaped),
+                }
+            }
+            ('"', _) if in_formula => {
+                return invalid(
+                    "unterminated interpolation in text: close it with '}', \
+                     write quotes inside it as '\\\"', or write a literal brace as '\\{'",
+                );
+            }
+            ('"', _) => {
+                if !content.is_empty() || parts.is_empty() {
+                    parts.push(TextPart::Literal(content));
+                }
+                return Ok(parts);
+            }
+            ('{', _) if in_formula => {
+                return invalid("interpolations cannot be nested; write a literal brace as '\\{'");
+            }
+            ('{', _) => {
+                if !content.is_empty() {
+                    parts.push(TextPart::Literal(std::mem::take(&mut content)));
+                }
+                in_formula = true;
+            }
+            ('}', _) if in_formula => {
+                if content.trim().is_empty() {
+                    return invalid(
+                        "empty interpolation in text; write literal braces as '\\{\\}'",
+                    );
+                }
+                parts.push(TextPart::Formula(std::mem::take(&mut content)));
+                in_formula = false;
+            }
+            ('}', _) => {
+                return invalid("unexpected '}' in text; write a literal brace as '\\}'");
+            }
+            _ => content.push(c),
+        }
+    }
+    invalid("unterminated text literal in formula")
 }

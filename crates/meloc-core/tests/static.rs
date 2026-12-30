@@ -108,9 +108,9 @@ output:
 }
 
 #[test]
-fn input_default_value_can_reference_statics() {
+fn fallback_for_omitted_input_can_reference_statics() {
     let m = module(
-        r#"doctype: meloc@0.0.0/module
+        r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -121,10 +121,9 @@ inputs:
     -
         name: extra
         type: number?
-        default-value: base.add(5)
 output:
-    type: number?
-    formula: extra
+    type: number
+    formula: if extra = some then extra else base.add(5)
 "#,
     );
     let result = execute_module(&m, &BTreeMap::new()).unwrap();

@@ -12,13 +12,18 @@ name: hello-person
 
 output:
   type: text
-  formula: if person = some then "Hello, {person.name}! You are ".add(person.age.as-text.with-thousand-separators).add(" years old.") else "Hello!"
+  formula: "Hello, {greeted.name}! You are ".add(greeted.age.as-text.with-thousand-separators).add(" years old.")
+
+derived:
+  -
+    name: greeted
+    type: person
+    formula: if person = some then person else person("world", 4500000000)
 
 inputs:
   -
     name: person
     type: person?
-    default-value: person("world", 4500000000)
 
 structures:
   -
@@ -561,7 +566,7 @@ output:
 }
 
 #[test]
-fn structure_default_value_input() {
+fn omitted_structure_input_is_none() {
     let src = r#"doctype: meloc@0.1.0/module
 name: t
 structures:
@@ -578,10 +583,9 @@ inputs:
   -
     name: person
     type: person?
-    default-value: person("world", 4500000000)
 output:
-    type: text?
-    formula: if person = some then person.name else none
+    type: text
+    formula: if person = some then person.name else "world"
 "#;
     let m = parse_module(src).unwrap();
     let result = execute_module(&m, &BTreeMap::new()).unwrap();

@@ -1,13 +1,15 @@
 //! Parser for Meloc formulas.
 
 use super::evaluator::parse_rational;
-use super::lexer::{Token, tokenize};
+use super::lexer::{TextPart, Token, tokenize};
 use crate::error::{MelocDiagnostic, Result};
 use crate::value::RuntimeValue;
 
 #[derive(Debug, Clone)]
 pub(crate) enum Expr {
     Literal(RuntimeValue),
+    /// Text with interpolations; every part resolves to a text.
+    InterpolatedText(Vec<Expr>),
     Property(String),
     PropertyAccess {
         base: Box<Expr>,
@@ -61,6 +63,25 @@ pub(crate) fn parse_formula(source: &str) -> Result<Expr> {
         )));
     }
     Ok(expr)
+}
+
+/// Builds a text; an interpolated `{x}` is `x.as-text`.
+fn text_expr(parts: Vec<TextPart>) -> Result<Expr> {
+    let literal = |text| Expr::Literal(RuntimeValue::Text(text));
+    if let [TextPart::Literal(text)] = parts.as_slice() {
+        return Ok(literal(text.clone()));
+    }
+    let parts = parts
+        .into_iter()
+        .map(|part| match part {
+            TextPart::Literal(text) => Ok(literal(text)),
+            TextPart::Formula(source) => Ok(Expr::PropertyAccess {
+                base: Box::new(parse_formula(&source)?),
+                name: "as-text".to_string(),
+            }),
+        })
+        .collect::<Result<_>>()?;
+    Ok(Expr::InterpolatedText(parts))
 }
 
 pub(crate) struct Parser {
@@ -273,9 +294,9 @@ impl Parser {
                 let value = parse_rational(&n)?;
                 Ok(Expr::Literal(RuntimeValue::Number(value)))
             }
-            Token::Text(s) => {
+            Token::Text(parts) => {
                 self.advance();
-                Ok(Expr::Literal(RuntimeValue::Text(s)))
+                text_expr(parts)
             }
             Token::LParen => {
                 self.advance();

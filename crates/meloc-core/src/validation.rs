@@ -115,13 +115,11 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
 
     let statics = resolve_statics(module)?;
 
-    // Default values only see statics; derived formulas also see the inputs and
-    // the deriveds above them.
-    let mut static_env = TypeEnv::new(&structures_map);
+    // Derived formulas see the statics, the inputs and the deriveds above them.
+    let mut env = TypeEnv::new(&structures_map);
     for property in &module.statics {
-        static_env.declare(&property.name, &property.type_expr);
+        env.declare(&property.name, &property.type_expr);
     }
-    let mut env = static_env.clone();
 
     let mut input_names = std::collections::BTreeSet::new();
     for input in &module.inputs {
@@ -140,42 +138,6 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
         }
         validate_type_expr_with_structures(&input.type_expr, &structure_names)?;
         env.declare(&input.name, &input.type_expr);
-        let optional = input.type_expr.trim().ends_with('?');
-        match &input.default_value {
-            Some(default_value) => {
-                if default_value.trim().is_empty() {
-                    return Err(MelocDiagnostic::invalid_module(
-                        "input default-value must not be empty",
-                    ));
-                }
-                if !optional && !is_structure_type(&input.type_expr, &structure_names) {
-                    return Err(MelocDiagnostic::invalid_module(
-                        "default-value is not allowed for a non-optional type",
-                    ));
-                }
-                check_formula_type(
-                    &format!("input '{}'", input.name),
-                    "default-value",
-                    default_value,
-                    &input.type_expr,
-                    &static_env,
-                )?;
-                validate_default_value_type(
-                    &input.name,
-                    &input.type_expr,
-                    default_value,
-                    &statics,
-                    &structures_map,
-                )?;
-            }
-            None => {
-                if optional {
-                    return Err(MelocDiagnostic::invalid_module(
-                        "optional input requires a default-value",
-                    ));
-                }
-            }
-        }
     }
 
     let mut derived_names = std::collections::BTreeSet::new();
@@ -259,7 +221,7 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
         let collect_used = |source: &str, used: &mut std::collections::BTreeSet<String>| {
             for name in &structure_names {
                 if source
-                    .split(['.', '?', '(', ')', ',', ' ', '\t', '\n', '"'])
+                    .split(['.', '?', '(', ')', ',', ' ', '\t', '\n', '"', '{'])
                     .any(|token| token == *name)
                 {
                     used.insert(name.clone());
@@ -282,17 +244,12 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
                 collect_used(&prop.type_expr, &mut used_structure_names);
             }
         }
-        // Formulas: output, static values, input defaults.
+        // Formulas: output, static values.
         if let Some(output) = &module.output {
             collect_used(&output.formula, &mut used_structure_names);
         }
         for static_ in &module.statics {
             collect_used(&static_.value, &mut used_structure_names);
-        }
-        for input in &module.inputs {
-            if let Some(default) = &input.default_value {
-                collect_used(default, &mut used_structure_names);
-            }
         }
         let unused: Vec<_> = structure_names
             .difference(&used_structure_names)
@@ -307,14 +264,6 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
     }
 
     Ok(statics)
-}
-
-fn is_structure_type(
-    type_expr: &str,
-    structure_names: &std::collections::BTreeSet<String>,
-) -> bool {
-    let base = type_expr.trim().trim_end_matches('?');
-    structure_names.contains(base)
 }
 
 fn validate_doctype(doctype: &str) -> Result<()> {
@@ -347,28 +296,6 @@ fn is_semver(version: &str) -> bool {
     [major, minor, patch]
         .iter()
         .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
-}
-
-fn validate_default_value_type(
-    name: &str,
-    type_expr: &str,
-    default_value: &str,
-    statics: &BTreeMap<String, RuntimeValue>,
-    structures: &BTreeMap<String, Structure>,
-) -> Result<()> {
-    let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone(), structures.clone());
-    let value = evaluate_formula(default_value, &ctx).map_err(|_| {
-        MelocDiagnostic::invalid_module(format!(
-            "input '{name}': invalid default-value formula '{default_value}'"
-        ))
-    })?;
-    if !value_matches_type(&value, type_expr) {
-        let actual = runtime_type_name(&value);
-        return Err(MelocDiagnostic::type_mismatch(format!(
-            "input '{name}': default-value '{default_value}' is type [{actual}], but '{type_expr}' was expected"
-        )));
-    }
-    Ok(())
 }
 
 pub fn runtime_type_name(value: &RuntimeValue) -> String {

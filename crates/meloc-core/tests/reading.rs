@@ -21,7 +21,6 @@ fn parses_hello_from_source() {
     assert_eq!(module.inputs.len(), 1);
     assert_eq!(module.inputs[0].name, "person");
     assert_eq!(module.inputs[0].type_expr, "text");
-    assert!(module.inputs[0].default_value.is_none());
     let output = module.output.expect("output present");
     assert_eq!(output.type_expr, "text");
     assert_eq!(output.formula, "\"Hello, {person}!\"");

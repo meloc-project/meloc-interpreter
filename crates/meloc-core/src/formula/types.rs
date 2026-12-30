@@ -3,7 +3,6 @@
 //! Determines the type of a formula without evaluating it, from the declared
 //! types and the signatures in the native registry (`crate::native::NATIVES`).
 
-use super::evaluator::{TextPart, text_parts};
 use super::parser::{BinOp, Expr, parse_formula};
 use crate::error::{MelocDiagnostic, Result};
 use crate::model::Structure;
@@ -173,19 +172,12 @@ fn mismatch<T>(message: impl Into<String>) -> Result<T> {
 
 fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
     match expr {
-        Expr::Literal(RuntimeValue::Text(text)) => {
-            for part in text_parts(text)? {
-                if let TextPart::Formula(source) = part
-                    && formula_type(&source, env)? == Type::Some
-                {
-                    return invalid("'some' cannot be used inside a text");
-                }
+        Expr::Literal(RuntimeValue::Text(text)) if text.is_empty() => Ok(Type::None),
+        Expr::InterpolatedText(parts) => {
+            for part in parts {
+                expect(&Type::Text, part, "interpolation", env)?;
             }
-            Ok(if text.is_empty() {
-                Type::None
-            } else {
-                Type::Text
-            })
+            Ok(Type::Text)
         }
         Expr::Literal(value) => Ok(Type::of_value(value).expect("literals have a single type")),
         Expr::Property(name) if name == "it" => env

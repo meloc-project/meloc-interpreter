@@ -6,8 +6,6 @@ pub struct Input {
     pub name: String,
     /// Raw type expression as written in the document.
     pub type_expr: String,
-    /// Raw formula expression used as the default value, if any.
-    pub default_value: Option<String>,
 }
 
 /// Access rule for static properties.

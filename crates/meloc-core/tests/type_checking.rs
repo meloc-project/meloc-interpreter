@@ -263,6 +263,45 @@ fn deriveds_are_checked_in_order() {
 }
 
 #[test]
+fn omitting_an_optional_input_equals_providing_none() {
+    for (type_expr, value) in [
+        ("text?", "\"a\""),
+        ("number?", "1"),
+        ("assertion?", "yes"),
+        ("list(number)?", "list(1)"),
+    ] {
+        let m = parse_module(&format!(
+            "doctype: meloc@0.1.0/module\nname: t\ninputs:\n  -\n    name: x\n    type: {type_expr}\noutput:\n  type: assertion\n  formula: x = none\n"
+        ))
+        .unwrap();
+        let run = |raw: Option<&str>| {
+            let provided = raw
+                .map(|raw| ("x".to_string(), raw.to_string()))
+                .into_iter()
+                .collect();
+            execute_module(&m, &provided)
+                .unwrap()
+                .output
+                .unwrap()
+                .to_text()
+        };
+        for empty in [None, Some("none"), Some("\"\""), Some("list()")] {
+            assert_eq!(run(empty), "yes", "[{type_expr}] {empty:?}");
+        }
+        assert_eq!(run(Some(value)), "no", "[{type_expr}] {value}");
+    }
+}
+
+#[test]
+fn omitting_a_non_optional_input_is_an_error() {
+    let m = parse_module(
+        "doctype: meloc@0.1.0/module\nname: t\ninputs:\n  -\n    name: x\n    type: text\noutput:\n  type: text\n  formula: x\n",
+    )
+    .unwrap();
+    assert!(execute_module(&m, &BTreeMap::new()).is_err());
+}
+
+#[test]
 fn provided_inputs_are_checked() {
     let m = parse_module(
         "doctype: meloc@0.1.0/module\nname: t\ninputs:\n  -\n    name: person\n    type: text\noutput:\n  type: number\n  formula: person.count\n",
@@ -278,4 +317,51 @@ fn provided_inputs_are_checked() {
     for raw in ["\"\"", "none", "5", "\"a\".trimmed", "unknown"] {
         assert!(run(raw).is_err(), "{raw}");
     }
+}
+
+#[test]
+fn interpolation_equals_as_text() {
+    for (formula, expected) in [
+        (r#""Hi, {title}!""#, "Hi, Title!"),
+        (r#""{numbers.count}/{numbers}""#, "3/123"),
+        (r#""{is-active}""#, "yes"),
+        (r#""{author.name}""#, "Ada"),
+        (r#""{title.add(\"!\")}""#, "Title!"),
+        (r#""{title.add(\"\}\")}""#, "Title}"),
+        (r#""\{title\} \\{title}""#, r"{title} \Title"),
+        (r#""{if name = some then name else \"-\"}""#, "Ada"),
+        (r#"if name = some then "{name}" else "-""#, "Ada"),
+        (
+            r#"numbers.transform("n{it}").join-as-text(",")"#,
+            "n1,n2,n3",
+        ),
+    ] {
+        let result = execute_module(&module("text", formula), &BTreeMap::new())
+            .unwrap_or_else(|err| panic!("{formula}: {err}"));
+        assert_eq!(result.output.unwrap().to_text(), expected, "{formula}");
+    }
+}
+
+#[test]
+fn invalid_interpolations_are_rejected_during_validation() {
+    for formula in [
+        r#""{name}""#,
+        r#""{names}""#,
+        r#""{names.get(1)}""#,
+        r#""{title.trimmed}""#,
+        r#""{author}""#,
+        r#""{none}""#,
+        r#""{some}""#,
+        r#""{}""#,
+        r#""{title""#,
+        r#""title}""#,
+        r#""{title.add(\"{title}\")}""#,
+    ] {
+        error("text", formula);
+    }
+    assert_eq!(
+        error("text", r#""{name}""#),
+        "Type mismatch: output: 'as-text' is not available on [text?], which may be none; \
+         check it first with 'if name = some then ... else ...'"
+    );
 }
