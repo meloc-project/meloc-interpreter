@@ -222,18 +222,7 @@ impl Parser {
             && k == "not"
         {
             self.advance();
-            let operand = self.parse_unary()?;
-            if matches!(
-                self.peek(),
-                Token::Equals | Token::NotEquals | Token::Gt | Token::Gte | Token::Lt | Token::Lte
-            ) {
-                return Err(MelocDiagnostic::new(
-                    ErrorCode::SyntaxAmbiguousOperation,
-                    "'not' next to a comparison needs parentheses: \
-                     write '(not a) = b' or 'not (a = b)'",
-                ));
-            }
-            return Ok(Expr::Not(Box::new(operand)));
+            return Ok(Expr::Not(Box::new(self.parse_unary()?)));
         }
         self.parse_postfix()
     }

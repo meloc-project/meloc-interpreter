@@ -203,20 +203,35 @@ fn operations_follow_their_precedence() {
     ] {
         assert_eq!(formula("assertion", source).unwrap(), expected, "{source}");
     }
+    // `not` only affects the value next to it
+    for (source, expected) in [
+        ("not yes = no", "yes"),
+        ("not yes != no", "no"),
+        ("not not yes = no", "no"),
+        ("not (yes) = no", "yes"),
+        ("yes and not yes = no", "yes"),
+        ("not yes = none", "no"),
+        ("not (1 = 2)", "yes"),
+    ] {
+        assert_eq!(formula("assertion", source).unwrap(), expected, "{source}");
+    }
     for source in [
-        "not yes = no",
         "not 1 = 2",
         "not 1 != 2",
         "not 1 > 2",
         "not 1 <= 2",
-        "not not yes = no",
-        "yes = not no = yes",
-        "yes and not yes = no",
-        "not (yes) = no",
+        "not yes > 2",
+        "yes and not 1 = 2",
     ] {
-        let err = formula("assertion", source).unwrap_err().to_string();
-        assert!(err.contains("needs parentheses"), "{source}: {err}");
+        let err = formula("assertion", source).unwrap_err();
+        assert_eq!(err.code, ErrorCode::TypeMismatch, "{source}: {err}");
+        assert!(
+            err.message.contains("such as 'not (a = b)'"),
+            "{source}: {err}"
+        );
     }
+    let err = formula("assertion", "not 1").unwrap_err();
+    assert!(!err.message.contains("next to it"), "{err}");
 }
 
 #[test]
@@ -226,6 +241,8 @@ fn chained_equalities_need_parentheses() {
         "1 != 2 = yes",
         "1 = 1 != no",
         "1 = 1 = 1 and yes",
+        "yes = not no = yes",
+        "not yes = no = yes",
     ] {
         let err = formula("assertion", source).unwrap_err().to_string();
         assert!(

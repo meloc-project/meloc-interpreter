@@ -404,7 +404,7 @@ Some properties, like `derived` and `actions`, allow properties like `inputs` in
 
 ### 8.OLD. Types and Rules
 
-Properties and outputs must always indicate their type using the common field `type`, which evaluates a **type expression**. Along with this field, rules can also be specified in the field `rules`, a non-empty dictionary. The available rules depend on the type. Their values must be literals, and they do not apply to `none`. Rules are parsed with the module and checked whenever a value is produced (`rules.rs`); a value that does not meet them is a `RuleNotMet` error.
+Properties and outputs must always indicate their type using the common field `type`, which evaluates a **type expression**. Along with this field, rules can also be specified in the field `rules`, a non-empty dictionary. The available rules depend on the type. Their values must be literals, and they do not apply to `none`. Rules are parsed with the module and checked whenever a value is produced (`rules.rs`); a value that does not meet them is a `value/rule-not-met` error.
 
 Type expressions admit three base types: `assertion`, `number`, and `text`. There is also the type `list`, which can encapsulate a base type or another list. When nesting lists, the deepest level must be a base type. Example: `list(list(text))`.
 
@@ -568,7 +568,7 @@ The special values for indicating value existence are specified with the keyword
 
 There are three operation categories:
 
-- Logic: `and`, `or`, `not`. They only work with assertions. `and` and `or` skip their right side when the left one decides. `not` next to an equality or a comparison needs parentheses: `(not a) = b` or `not (a = b)`. Chained equalities (`a = b = c`) need them too.
+- Logic: `and`, `or`, `not`. They only work with assertions. `and` and `or` skip their right side when the left one decides. `not` only affects the value next to it: `not a = b` is `(not a) = b`. Chained equalities (`a = b = c`) need parentheses.
 - Equality: `=`, `!=`. They work with any kind of value, including none/some.
 - Comparison: `>`, `>=`, `<=`, `<`. They only work with numbers.
 
