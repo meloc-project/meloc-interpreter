@@ -112,6 +112,7 @@ error_codes! {
     ValueNotANumber = "value/not-a-number",
     ValueNotAnAssertion = "value/not-an-assertion",
     ValueLimitExceeded = "value/limit-exceeded",
+    ExampleNotMet = "example/not-met",
 }
 
 impl fmt::Display for ErrorCode {

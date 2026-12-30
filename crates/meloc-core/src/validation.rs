@@ -1,6 +1,7 @@
 //! Validation for Meloc modules (MVP scope).
 
 use crate::error::{ErrorCode, MelocDiagnostic, Result};
+use crate::execution::check_examples;
 use crate::formula::order::{calculation_order, dependency_order};
 use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
@@ -114,7 +115,12 @@ pub fn validate_module(module: &Module) -> Result<()> {
 }
 
 pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
-    validate(module).map_err(MelocDiagnostic::in_module)
+    validate(module)
+        .and_then(|statics| {
+            check_examples(module, &statics)?;
+            Ok(statics)
+        })
+        .map_err(MelocDiagnostic::in_module)
 }
 
 fn validate(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {

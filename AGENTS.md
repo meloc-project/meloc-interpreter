@@ -176,6 +176,7 @@ These are the properties available:
 - `meloc-version`: extracts the version number from the field `doctype`. Not modifiable.
 - `name`: points directly to the field `name`. Not modifiable.
 - `display-name`: points directly to the field `display-name`. Not modifiable.
+- `intention`: points directly to the field `intention`. Not modifiable.
 - `version`: points directly to the field `version`. Not modifiable.
 - _Inputs_: each property included in the field `inputs` is made accessible individually. They are not modifiable.
 - _Data_: each property included in the field `data` that has not the rule `access` set to `private` is made accessible individually. If a property has the rule `access` set to `controlled`, it is not modifiable.
@@ -225,6 +226,7 @@ Examples: `max-value`, `tic-tac-toe-engine`, `player-name-2`.
 
 ### 8. Reserved Words
 
+- accumulated
 - and
 - else
 - if
@@ -312,6 +314,19 @@ Derived properties are calculated after `static` and `inputs` and before `output
 
 > **MVP note:** `derived` is implemented in the interpreter for spec 0.1.0.
 
+### 17b. Intentions and Examples
+
+The field `intention` says what an element is for, in free text. It is optional in the module and in all its elements, and it never affects the result.
+
+The field `examples` is a list of cases that the module must meet. Each one includes these subfields:
+
+- `intention`: optional. What the example shows.
+- `inputs`: optional. The values of the inputs, by name.
+- `derived`: the expected values of some derived properties, by name.
+- `output`: the expected value of the output. At least `derived` or `output` is mandatory.
+
+A module that does not meet its examples is invalid.
+
 ### 18. Interpreter Design Decisions (MVP 0.1.0)
 
 #### 18.1. Core/CLI separation (universality and reusability)
@@ -394,6 +409,11 @@ The spec allows interpreters to limit the size of values (section 6.8). These ar
 - Numbers: about 300 000 decimal digits.
 
 They apply to the results of native properties, functions, and interpolation (`within_limits` in `formula/native.rs`). Without them, a few steps of `accumulate` that double a value would exhaust the memory.
+
+#### 18.9c. Examples
+- They are the last step of the validation (`check_examples` in `execution.rs`), so `validate_module` also checks them.
+- Each example calculates the whole module with `calculate`, which includes the private properties.
+- The first one that is not met is reported, in the order of the document.
 
 #### 18.10. Open decisions (pending confirmation)
 - **ISO thousand separator character**: currently a normal space (U+0020). Should it be a narrow no-break space (U+200A) instead? Suggestion: keep U+0020 for simplicity and compatibility.

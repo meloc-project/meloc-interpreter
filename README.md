@@ -1,6 +1,6 @@
 # meloc-interpreter
 
-Rust interpreter for Meloc modules. It supports version 0.1.0 of the specification. MVP scope: immutable `static`, `inputs`, `derived`, `output`, `selects`, `structures`, `rules`, formula evaluation, type checking, and deterministic values (`assertion`, `number`, `text`, `list`, `none/some`). `data`, operations, actions, mutation, REPL/eval/batch, `info/check/fmt`, `--explain`, WASM, and external publishing are left to separate branches or future work.
+Rust interpreter for Meloc modules. It supports version 0.1.0 of the specification. MVP scope: immutable `static`, `inputs`, `derived`, `output`, `selects`, `structures`, `rules`, `intention`, `examples`, formula evaluation, type checking, and deterministic values (`assertion`, `number`, `text`, `list`, `none/some`). `data`, operations, actions, mutation, REPL/eval/batch, `info/check/fmt`, `--explain`, WASM, and external publishing are left to separate branches or future work.
 
 ## Build
 
@@ -35,6 +35,17 @@ inputs:
 ```bash
 meloc hello.meloc
 meloc hello.meloc --input person=\"Ada\"
+```
+
+A module can include examples, which are checked before every execution. If one of them is not met, the module is not executed:
+
+```meloc
+examples:
+    -
+        intention: A person is greeted by name.
+        inputs:
+            person: "Ada"
+        output: "Hello, Ada!"
 ```
 
 Tests:

@@ -1,10 +1,13 @@
 //! Execution of Meloc modules (MVP scope).
 
 use crate::error::{ErrorCode, MelocDiagnostic, Result};
+use crate::formula::evaluator::values_equal;
 use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
-use crate::model::{Module, StaticAccess, Structure};
-use crate::validation::{deriveds_in_order, validate_module_with_statics};
+use crate::model::{Example, Module, StaticAccess, Structure};
+use crate::validation::{
+    check_formula_type, deriveds_in_order, item_place, validate_module_with_statics,
+};
 use crate::value::RuntimeValue;
 use std::collections::BTreeMap;
 
@@ -26,13 +29,118 @@ pub fn execute_module(
 
 fn execute(module: &Module, provided: &BTreeMap<String, String>) -> Result<ExecutionResult> {
     let statics = validate_module_with_statics(module)?;
+    let mut result = calculate(module, statics, provided)?;
+    for property in &module.statics {
+        if property.access == StaticAccess::Private {
+            result.statics.remove(&property.name);
+        }
+    }
+    for property in &module.derived {
+        if property.access == StaticAccess::Private {
+            result.deriveds.remove(&property.name);
+        }
+    }
+    Ok(result)
+}
 
-    let structures: BTreeMap<String, Structure> = module
+/// Checks that the module meets its examples (spec §4.12).
+pub(crate) fn check_examples(
+    module: &Module,
+    statics: &BTreeMap<String, RuntimeValue>,
+) -> Result<()> {
+    for (position, example) in module.examples.iter().enumerate() {
+        check_example(module, statics, example)
+            .map_err(|err| err.within(&item_place("examples", position)))?;
+    }
+    Ok(())
+}
+
+fn check_example(
+    module: &Module,
+    statics: &BTreeMap<String, RuntimeValue>,
+    example: &Example,
+) -> Result<()> {
+    let provided = example.inputs.iter().cloned().collect();
+    let result = calculate(module, statics.clone(), &provided)?;
+    let structures = structures_by_name(module);
+    let (env, ctx) = statics_scope(module, statics, &structures);
+
+    let check = |place: &str, type_expr: &str, expected: &str, actual: &RuntimeValue| {
+        check_formula_type(place, "value", expected, type_expr, &env)?;
+        let expected = evaluate_formula(expected, &ctx).map_err(|err| err.within(place))?;
+        if values_equal(&expected, actual) {
+            return Ok(());
+        }
+        let intention = match &example.intention {
+            Some(intention) => format!(" ({intention})"),
+            None => String::new(),
+        };
+        Err(MelocDiagnostic::new(
+            ErrorCode::ExampleNotMet,
+            format!(
+                "it should be {}, but it is {}{intention}",
+                expected.to_meloc(),
+                actual.to_meloc()
+            ),
+        )
+        .within(place))
+    };
+
+    for (name, expected) in &example.derived {
+        let place = format!("derived '{name}'");
+        let Some(derived) = module.derived.iter().find(|d| d.name == *name) else {
+            return Err(MelocDiagnostic::new(
+                ErrorCode::TypeUnknownProperty,
+                "the module does not declare it",
+            )
+            .within(&place));
+        };
+        check(&place, &derived.type_expr, expected, &result.deriveds[name])?;
+    }
+    if let Some(expected) = &example.output {
+        let (Some(output), Some(actual)) = (&module.output, &result.output) else {
+            return Err(
+                MelocDiagnostic::new(ErrorCode::FieldUnknown, "the module has no output")
+                    .within("output"),
+            );
+        };
+        check("output", &output.type_expr, expected, actual)?;
+    }
+    Ok(())
+}
+
+fn structures_by_name(module: &Module) -> BTreeMap<String, Structure> {
+    module
         .structures
         .iter()
         .cloned()
         .map(|s| (s.name.clone(), s))
-        .collect();
+        .collect()
+}
+
+/// What can be used in the values written outside the formulas of the module:
+/// those of the provided inputs and those of the examples.
+fn statics_scope<'a>(
+    module: &Module,
+    statics: &BTreeMap<String, RuntimeValue>,
+    structures: &'a BTreeMap<String, Structure>,
+) -> (TypeEnv<'a>, EvalContext) {
+    let mut env = TypeEnv::new(structures, &module.selects);
+    for property in &module.statics {
+        env.declare(&property.name, &property.type_expr);
+    }
+    let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone(), structures.clone())
+        .with_selects(&module.selects);
+    (env, ctx)
+}
+
+/// Calculates every property of a valid module, including the private ones.
+fn calculate(
+    module: &Module,
+    statics: BTreeMap<String, RuntimeValue>,
+    provided: &BTreeMap<String, String>,
+) -> Result<ExecutionResult> {
+    let structures = structures_by_name(module);
 
     let mut resolved: BTreeMap<String, RuntimeValue> = BTreeMap::new();
 
@@ -122,18 +230,6 @@ fn execute(module: &Module, provided: &BTreeMap<String, String>) -> Result<Execu
         None
     };
 
-    let mut statics = statics;
-    for property in &module.statics {
-        if property.access == StaticAccess::Private {
-            statics.remove(&property.name);
-        }
-    }
-    for property in &module.derived {
-        if property.access == StaticAccess::Private {
-            deriveds.remove(&property.name);
-        }
-    }
-
     Ok(ExecutionResult {
         output,
         inputs: resolved,
@@ -162,10 +258,7 @@ fn parse_input_value(
             ),
         )
     };
-    let mut env = TypeEnv::new(structures, &module.selects);
-    for property in &module.statics {
-        env.declare(&property.name, &property.type_expr);
-    }
+    let (env, ctx) = statics_scope(module, statics, structures);
     let actual = formula_type(raw, &env).map_err(invalid)?;
     if !Type::parse(type_expr).accepts(&actual) {
         return Err(MelocDiagnostic::new(
@@ -173,7 +266,5 @@ fn parse_input_value(
             format!("value '{raw}' is type [{actual}], but '{type_expr}' was expected"),
         ));
     }
-    let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone(), structures.clone())
-        .with_selects(&module.selects);
     evaluate_formula(raw, &ctx).map_err(invalid)
 }

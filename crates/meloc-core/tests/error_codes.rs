@@ -643,6 +643,19 @@ output:
 "#,
         &[],
     ),
+    (
+        "example/not-met",
+        r#"doctype: meloc@0.1.0/module
+name: t
+output:
+  type: number
+  formula: 1.add(1)
+examples:
+  -
+    output: 3
+"#,
+        &[],
+    ),
 ];
 
 /// Codes that only the console returns; `meloc-cli` tests them.

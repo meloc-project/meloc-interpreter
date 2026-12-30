@@ -6,6 +6,8 @@ use crate::rules::Rules;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Input {
     pub name: String,
+    /// What the element is for, in the words of its author.
+    pub intention: Option<String>,
     /// Raw type expression as written in the document.
     pub type_expr: String,
     pub rules: Rules,
@@ -33,6 +35,8 @@ impl StaticAccess {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Static {
     pub name: String,
+    /// What the element is for, in the words of its author.
+    pub intention: Option<String>,
     /// Raw type expression as written in the document.
     pub type_expr: String,
     pub rules: Rules,
@@ -44,6 +48,8 @@ pub struct Static {
 /// A module output declaration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Output {
+    /// What the element is for, in the words of its author.
+    pub intention: Option<String>,
     /// Raw type expression as written in the document.
     pub type_expr: String,
     pub rules: Rules,
@@ -55,6 +61,8 @@ pub struct Output {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureProperty {
     pub name: String,
+    /// What the element is for, in the words of its author.
+    pub intention: Option<String>,
     /// Raw type expression as written in the document.
     pub type_expr: String,
     pub rules: Rules,
@@ -64,6 +72,8 @@ pub struct StructureProperty {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Derived {
     pub name: String,
+    /// What the element is for, in the words of its author.
+    pub intention: Option<String>,
     /// Raw type expression as written in the document.
     pub type_expr: String,
     pub rules: Rules,
@@ -76,6 +86,8 @@ pub struct Derived {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Select {
     pub name: String,
+    /// What the element is for, in the words of its author.
+    pub intention: Option<String>,
     pub options: Vec<String>,
 }
 
@@ -83,7 +95,19 @@ pub struct Select {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Structure {
     pub name: String,
+    /// What the element is for, in the words of its author.
+    pub intention: Option<String>,
     pub properties: Vec<StructureProperty>,
+}
+
+/// A case that the module must meet: some inputs and the values that must be
+/// calculated from them, by name and as raw formula expressions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Example {
+    pub intention: Option<String>,
+    pub inputs: Vec<(String, String)>,
+    pub derived: Vec<(String, String)>,
+    pub output: Option<String>,
 }
 
 /// Minimal internal representation of a Meloc module.
@@ -93,6 +117,8 @@ pub struct Module {
     pub name: String,
     /// Natural name of the module.
     pub display_name: Option<String>,
+    /// What the module is for, in the words of its author.
+    pub intention: Option<String>,
     /// Version of the module itself.
     pub version: Option<String>,
     pub statics: Vec<Static>,
@@ -101,6 +127,7 @@ pub struct Module {
     pub selects: Vec<Select>,
     pub structures: Vec<Structure>,
     pub derived: Vec<Derived>,
+    pub examples: Vec<Example>,
 }
 
 impl Module {

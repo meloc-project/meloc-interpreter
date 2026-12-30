@@ -10,7 +10,8 @@ use std::path::PathBuf;
 const LONG_ABOUT: &str = r#"
 Meloc executes self-contained modules: a `.meloc` document receives inputs and produces one output.
 Only file execution is included in this simplified build. `static`, `inputs`, `derived`,
-`output`, `selects`, `structures`, `rules`, type checking and deterministic evaluation are supported.
+`output`, `selects`, `structures`, `rules`, `intention`, `examples`, type checking and deterministic
+evaluation are supported.
 "#;
 
 const LIMITS: &str = "Limits: a formula builds lists of up to 1 000 000 items, including the nested ones, \
