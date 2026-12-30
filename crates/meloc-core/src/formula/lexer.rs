@@ -185,6 +185,13 @@ fn read_text(chars: &[char], pos: &mut usize) -> Result<Vec<TextPart>> {
                     _ => content.push(escaped),
                 }
             }
+            ('\\', escaped) => {
+                let sequence: String = ['\\'].into_iter().chain(escaped.copied()).collect();
+                return invalid(&format!(
+                    "unknown escape sequence '{sequence}' in text; \
+                     the available ones are \\n, \\\", \\\\, \\{{ and \\}}"
+                ));
+            }
             ('"', _) if in_formula => {
                 return invalid(
                     "unterminated interpolation in text: close it with '}', \

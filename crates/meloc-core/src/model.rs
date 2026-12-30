@@ -11,7 +11,7 @@ pub struct Input {
     pub rules: Rules,
 }
 
-/// Access rule for static, derived and structure properties.
+/// Access rule for static and derived properties.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StaticAccess {
     Open,
@@ -58,7 +58,6 @@ pub struct StructureProperty {
     /// Raw type expression as written in the document.
     pub type_expr: String,
     pub rules: Rules,
-    pub access: StaticAccess,
 }
 
 /// A derived property calculated by a formula expression.
@@ -102,4 +101,15 @@ pub struct Module {
     pub selects: Vec<Select>,
     pub structures: Vec<Structure>,
     pub derived: Vec<Derived>,
+}
+
+impl Module {
+    /// Version of the specification that the module follows, read from its
+    /// `doctype`.
+    pub fn meloc_version(&self) -> &str {
+        self.doctype
+            .split_once('@')
+            .and_then(|(_, rest)| rest.split_once('/'))
+            .map_or("", |(version, _)| version)
+    }
 }

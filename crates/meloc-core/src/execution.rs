@@ -34,7 +34,8 @@ pub fn execute_module(
 
     for input in &module.inputs {
         if let Some(raw) = provided.get(&input.name) {
-            let value = parse_input_value(&input.type_expr, raw, module, &statics, &structures)?;
+            let value = parse_input_value(&input.type_expr, raw, module, &statics, &structures)
+                .map_err(|err| err.within(&format!("input '{}'", input.name)))?;
             input
                 .rules
                 .check(&format!("input '{}'", input.name), &value)?;
@@ -61,7 +62,8 @@ pub fn execute_module(
             EvalContext::with_statics(resolved.clone(), statics.clone(), structures.clone())
                 .with_selects(&module.selects);
         ctx.deriveds = deriveds.clone();
-        let value = evaluate_formula(&derived.formula, &ctx)?;
+        let value = evaluate_formula(&derived.formula, &ctx)
+            .map_err(|err| err.during_execution(&format!("derived '{}'", derived.name)))?;
         if !crate::validation::value_matches_type(&value, &derived.type_expr) {
             if let Some(detail) = crate::validation::list_item_mismatch(&value, &derived.type_expr)
             {
@@ -85,7 +87,8 @@ pub fn execute_module(
             EvalContext::with_statics(resolved.clone(), statics.clone(), structures.clone())
                 .with_selects(&module.selects);
         ctx.deriveds = deriveds.clone();
-        let value = evaluate_formula(&output.formula, &ctx)?;
+        let value = evaluate_formula(&output.formula, &ctx)
+            .map_err(|err| err.during_execution("output"))?;
         if !crate::validation::value_matches_type(&value, &output.type_expr) {
             if let Some(detail) = crate::validation::list_item_mismatch(&value, &output.type_expr) {
                 return Err(MelocDiagnostic::type_mismatch(detail));

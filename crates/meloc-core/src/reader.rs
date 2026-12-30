@@ -18,6 +18,14 @@ fn as_text(value: &Value, field: &str) -> Result<String> {
         .ok_or_else(|| invalid(format!("field '{field}' must be a text value")))
 }
 
+fn as_items<'a>(value: &'a Value, field: &str) -> Result<&'a [Value]> {
+    match value.as_list() {
+        Some([]) => Err(invalid(format!("field '{field}' must not be empty"))),
+        Some(items) => Ok(items),
+        None => Err(invalid(format!("field '{field}' must be a list"))),
+    }
+}
+
 fn required_text(pairs: &[(String, Value)], key: &str) -> Result<String> {
     pairs
         .iter()
@@ -134,14 +142,12 @@ fn parse_structure_property(pairs: &[(String, Value)]) -> Result<StructureProper
     let mut rules = Vec::new();
     let mut name = None;
     let mut type_expr = None;
-    let mut access = StaticAccess::Open;
 
     for (key, value) in pairs {
         match key.as_str() {
             "name" => name = Some(as_text(value, "structure.property.name")?),
             "type" => type_expr = Some(as_text(value, "structure.property.type")?),
             "rules" => rules = parse_rule_fields(value, "structure.property.rules")?,
-            "access" => access = parse_access(value, "structure.property")?,
             other => {
                 return Err(invalid(format!(
                     "unexpected field '{other}' in structure property"
@@ -158,21 +164,19 @@ fn parse_structure_property(pairs: &[(String, Value)]) -> Result<StructureProper
         name,
         rules: Rules::parse(&place, &type_expr, &rules)?,
         type_expr,
-        access,
     })
 }
 
 fn parse_structure(pairs: &[(String, Value)]) -> Result<Structure> {
     let mut name = None;
-    let mut properties = Vec::new();
+    let mut properties = None;
 
     for (key, value) in pairs {
         match key.as_str() {
             "name" => name = Some(as_text(value, "structure.name")?),
             "properties" => {
-                let items = value
-                    .as_list()
-                    .ok_or_else(|| invalid("field 'structure.properties' must be a list"))?;
+                let items = as_items(value, "structure.properties")?;
+                let properties = properties.insert(Vec::new());
                 for item in items {
                     let item_pairs = item
                         .as_dict()
@@ -186,7 +190,8 @@ fn parse_structure(pairs: &[(String, Value)]) -> Result<Structure> {
 
     Ok(Structure {
         name: name.ok_or_else(|| invalid("missing required field 'structure.name'"))?,
-        properties,
+        properties: properties
+            .ok_or_else(|| invalid("missing required field 'structure.properties'"))?,
     })
 }
 
@@ -198,9 +203,7 @@ fn parse_select(pairs: &[(String, Value)]) -> Result<Select> {
         match key.as_str() {
             "name" => name = Some(as_text(value, "select.name")?),
             "options" => {
-                let items = value
-                    .as_list()
-                    .ok_or_else(|| invalid("field 'select.options' must be a list"))?;
+                let items = as_items(value, "select.options")?;
                 options = Some(
                     items
                         .iter()
@@ -278,9 +281,7 @@ pub fn parse_module(source: &str) -> Result<Module> {
             "display-name" => display_name = Some(as_text(value, "display-name")?),
             "version" => version = Some(as_text(value, "version")?),
             "static" => {
-                let items = value
-                    .as_list()
-                    .ok_or_else(|| invalid("field 'static' must be a list"))?;
+                let items = as_items(value, "static")?;
                 for item in items {
                     let item_pairs = item
                         .as_dict()
@@ -289,9 +290,7 @@ pub fn parse_module(source: &str) -> Result<Module> {
                 }
             }
             "inputs" => {
-                let items = value
-                    .as_list()
-                    .ok_or_else(|| invalid("field 'inputs' must be a list"))?;
+                let items = as_items(value, "inputs")?;
                 for item in items {
                     let item_pairs = item
                         .as_dict()
@@ -306,9 +305,7 @@ pub fn parse_module(source: &str) -> Result<Module> {
                 output = Some(parse_output(out_pairs)?);
             }
             "selects" => {
-                let items = value
-                    .as_list()
-                    .ok_or_else(|| invalid("field 'selects' must be a list"))?;
+                let items = as_items(value, "selects")?;
                 for item in items {
                     let item_pairs = item
                         .as_dict()
@@ -317,9 +314,7 @@ pub fn parse_module(source: &str) -> Result<Module> {
                 }
             }
             "structures" => {
-                let items = value
-                    .as_list()
-                    .ok_or_else(|| invalid("field 'structures' must be a list"))?;
+                let items = as_items(value, "structures")?;
                 for item in items {
                     let item_pairs = item
                         .as_dict()
@@ -328,9 +323,7 @@ pub fn parse_module(source: &str) -> Result<Module> {
                 }
             }
             "derived" => {
-                let items = value
-                    .as_list()
-                    .ok_or_else(|| invalid("field 'derived' must be a list"))?;
+                let items = as_items(value, "derived")?;
                 for item in items {
                     let item_pairs = item
                         .as_dict()

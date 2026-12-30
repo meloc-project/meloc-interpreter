@@ -29,9 +29,24 @@ pub(crate) fn calculation_order(field: &str, properties: &[(&str, &str)]) -> Res
         })
         .collect();
 
+    let names: Vec<&str> = properties.iter().map(|(name, _)| *name).collect();
+    dependency_order(&names, &uses).map_err(|cycle| {
+        MelocDiagnostic::invalid_module(format!(
+            "{field} properties cannot depend on themselves: {}",
+            cycle.join(" → ")
+        ))
+    })
+}
+
+/// Sorts elements so that each one goes after those it uses, given by position.
+/// When that is impossible, returns the names that form the cycle.
+pub(crate) fn dependency_order<'a>(
+    names: &[&'a str],
+    uses: &[Vec<usize>],
+) -> std::result::Result<Vec<usize>, Vec<&'a str>> {
     let mut order = Vec::new();
-    let mut done = vec![false; properties.len()];
-    for start in 0..properties.len() {
+    let mut done = vec![false; names.len()];
+    for start in 0..names.len() {
         // depth-first search: the path holds each position and its next use
         let mut path = vec![(start, 0)];
         while let Some((position, next)) = path.last_mut() {
@@ -48,16 +63,12 @@ pub(crate) fn calculation_order(field: &str, properties: &[(&str, &str)]) -> Res
             };
             *next += 1;
             if let Some(first) = path.iter().position(|(p, _)| *p == used) {
-                let cycle: Vec<&str> = path[first..]
+                return Err(path[first..]
                     .iter()
                     .map(|(p, _)| *p)
                     .chain([used])
-                    .map(|p| properties[p].0)
-                    .collect();
-                return Err(MelocDiagnostic::invalid_module(format!(
-                    "{field} properties cannot depend on themselves: {}",
-                    cycle.join(" → ")
-                )));
+                    .map(|p| names[p])
+                    .collect());
             }
             path.push((used, 0));
         }

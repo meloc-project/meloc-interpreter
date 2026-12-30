@@ -105,7 +105,7 @@ fn number_native_properties_and_functions() {
         ("6.divide(by: 3)", "2"),
         ("7.modulo(3)", "1"),
         ("7.modulo(by: 3)", "1"),
-        ("7.modulo(number: 3)", "1"),
+        ("7.modulo(by: 3)", "1"),
         ("2.power(3)", "8"),
         ("2.power(of: 3)", "8"),
         ("8.755.round-to(2)", "8.76"),
@@ -150,7 +150,7 @@ fn text_native_properties_and_functions() {
         ),
         ("\"a,b\".split(\",\")", "list(a, b)"),
         ("\"a,b\".split(by: \",\")", "list(a, b)"),
-        ("\"a,b\".split(text: \",\")", "list(a, b)"),
+        ("\"a,b\".split(by: \",\")", "list(a, b)"),
     ];
     for (expr, expected) in cases {
         assert_valid(expr, expected);

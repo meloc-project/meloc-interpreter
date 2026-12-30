@@ -12,6 +12,9 @@ Only file execution is included in this simplified build. `static`, `inputs`, `d
 `output`, `selects`, `structures`, `rules`, type checking and deterministic evaluation are supported.
 "#;
 
+const LIMITS: &str = "Limits: `repeated-list` builds up to 1 000 000 items, including the nested ones; \
+`power` and `round-to` calculate up to about 300 000 decimal digits.";
+
 const FILE_LONG_HELP: &str = r#"
 Path to a `.meloc` module in NestedText format, with `doctype` as its first field.
 The file must have the same name as the module.
@@ -20,7 +23,7 @@ The file must have the same name as the module.
 const INPUT_LONG_HELP: &str = r#"
 Provide a module input as NAME=VALUE. Repeat the option once per input.
 VALUE is a Meloc expression: text needs quotes, number uses `5`/`-8.75`/`0.3...`,
-assertion uses `yes`/`no`, optional values may use `none`, lists use `list(...)`.
+assertion uses `yes`/`no`, an option uses `select.option`, optional values may use `none`, lists use `list(...)`.
 "#;
 
 #[derive(Parser, Debug)]
@@ -49,7 +52,9 @@ fn parse_provided_inputs(raw: &[String]) -> Result<BTreeMap<String, String>, Str
         if name.is_empty() {
             return Err(format!("invalid input '{entry}': empty name"));
         }
-        map.insert(name.to_string(), value.to_string());
+        if map.insert(name.to_string(), value.to_string()).is_some() {
+            return Err(format!("input '{name}' was provided more than once"));
+        }
     }
     Ok(map)
 }
@@ -81,12 +86,12 @@ fn run_file(path: &std::path::Path, raw_inputs: &[String]) {
         Err(err) => fail(&err.to_string()),
     };
 
-    // The file name must match the module name (spec §4.2).
-    if path.file_stem().and_then(|stem| stem.to_str()) != Some(module.name.as_str()) {
+    // The file name must be the module name and the extension (spec §2 and §4.2).
+    let expected = format!("{}.meloc", module.name);
+    if path.file_name().and_then(|name| name.to_str()) != Some(expected.as_str()) {
         fail(&format!(
-            "Invalid module: the file '{}' must be named '{}.meloc', like the module",
-            path.display(),
-            module.name
+            "Invalid module: the file '{}' must be named '{expected}', like the module",
+            path.display()
         ));
     }
 
@@ -104,7 +109,7 @@ fn fail(message: &str) -> ! {
 fn main() {
     let mut command = Cli::command()
         .long_about(format!(
-            "{LONG_ABOUT}\nSupported specification version: {SPEC_VERSION}."
+            "{LONG_ABOUT}\nSupported specification version: {SPEC_VERSION}.\n{LIMITS}"
         ))
         .after_help(render_native_help());
     let matches = command.get_matches_mut();

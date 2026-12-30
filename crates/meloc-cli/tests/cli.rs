@@ -116,6 +116,33 @@ fn rejects_files_named_differently_from_the_module() {
 }
 
 #[test]
+fn rejects_other_file_extensions() {
+    let path = temp_meloc("extension", HELLO);
+    let other = path.with_extension("txt");
+    fs::rename(&path, &other).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_meloc"))
+        .arg(&other)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(stderr(&out).contains("must be named 'hello.meloc'"));
+    let _ = fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
+fn rejects_repeated_inputs() {
+    let path = temp_meloc("repeated-input", HELLO);
+    let out = Command::new(env!("CARGO_BIN_EXE_meloc"))
+        .arg(&path)
+        .args(["--input", "a=1", "--input", "a=2"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(stderr(&out).contains("input 'a' was provided more than once"));
+    let _ = fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
 fn help_is_available() {
     let out = Command::new(env!("CARGO_BIN_EXE_meloc"))
         .arg("--help")

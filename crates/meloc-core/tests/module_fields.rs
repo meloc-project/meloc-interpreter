@@ -76,7 +76,7 @@ output:
 }
 
 #[test]
-fn structures_used_only_in_deriveds_are_used() {
+fn structures_can_be_used_anywhere_or_not_at_all() {
     let source = |type_expr: &str, formula: &str| {
         format!(
             "doctype: meloc@0.1.0/module\nname: t\nderived:\n  -\n    name: a\n    type: {type_expr}\n    formula: {formula}\nstructures:\n  -\n    name: point\n    properties:\n      -\n        name: x\n        type: number\n"
@@ -86,9 +86,9 @@ fn structures_used_only_in_deriveds_are_used() {
         ("point", "point(1)"),
         ("number", "point(1).x"),
         ("point?", "none"),
+        ("number", "1"),
     ] {
         validate_module(&parse_module(&source(type_expr, formula)).unwrap())
             .unwrap_or_else(|err| panic!("{formula}: {err}"));
     }
-    assert!(validate_module(&parse_module(&source("number", "1")).unwrap()).is_err());
 }

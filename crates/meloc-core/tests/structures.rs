@@ -1,4 +1,4 @@
-use meloc_core::{RuntimeValue, StaticAccess, execute_module, parse_module, validate_module};
+use meloc_core::{RuntimeValue, execute_module, parse_module, validate_module};
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use std::collections::BTreeMap;
@@ -45,7 +45,6 @@ fn parses_structures() {
     assert_eq!(m.structures[0].properties.len(), 2);
     assert_eq!(m.structures[0].properties[0].name, "name");
     assert_eq!(m.structures[0].properties[0].type_expr, "text");
-    assert_eq!(m.structures[0].properties[0].access, StaticAccess::Open);
     assert_eq!(m.structures[0].properties[1].name, "age");
     assert_eq!(m.structures[0].properties[1].type_expr, "number");
     validate_module(&m).unwrap();
@@ -183,7 +182,7 @@ output:
 }
 
 #[test]
-fn unused_structure_is_rejected() {
+fn unused_structure_is_valid() {
     let src = r#"doctype: meloc@0.1.0/module
 name: t
 structures:
@@ -198,7 +197,7 @@ output:
     formula: 1
 "#;
     let m = parse_module(src).unwrap();
-    assert!(validate_module(&m).is_err());
+    validate_module(&m).unwrap();
 }
 
 #[test]

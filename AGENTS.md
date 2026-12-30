@@ -284,11 +284,10 @@ The field `structures` defines user-defined composite types. It is optional and 
 - `properties`: mandatory. A **list of structure properties**, each with:
   - `name`: mandatory. Admits a safe name. Unique within the structure.
   - `type`: mandatory. Admits a type expression: `assertion`, `number`, `text`, `list(...)`, another structure name, or any of those with the optional modifier (`?`).
-  - `access`: optional. Admits `open` or `private`. Default is `open`.
 
 > **MVP note:** `controlled` is reserved for `data` properties (the only class that admits mutation). `data` is not implemented in this MVP.
 
-Structures are loaded first in the module life cycle, before `static` and `inputs`, so any type expression can reference them. A structure must be used by at least one input, static or output type; otherwise the module is invalid.
+Structures are loaded first in the module life cycle, before `static` and `inputs`, so any type expression can reference them. Declaring a structure without using it is valid.
 
 Structure instances are built with constructor calls in formula expressions: `person("world", 4500000000)` uses positional arguments in declaration order; `person(name: "world", age: 45)` uses named arguments. Mixing positional and named arguments is not allowed.
 
@@ -336,7 +335,8 @@ Justification: the type is the only thing that says whether a value may be missi
 #### 18.4. Structures
 - `structures` is a top-level module field.
 - Structure names cannot be reserved words or type keywords (`assertion`, `number`, `text`, `list`).
-- A declared structure must be used by at least one input, static, output, or derived type; otherwise the module is invalid.
+- A structure cannot require another value of itself, directly or through others (`person`, `list(person)`), because it could never be built. `person?`, `list(person)?` and `list(person?)` are valid.
+- Structures without use are valid. Structure properties have no `access` field.
 - Each structure property indicates whether its type is optional (`?`) or not; optional properties may be omitted from constructor calls, and then their value is `none`. With positional arguments, only the last ones can be omitted.
 - Constructor: `person("world", 4500000000)` uses positional arguments in declaration order; `person(name: "world", age: 45)` uses named arguments with `:`. Positional and named arguments cannot be mixed in the same call.
 - Access: dot access `person.name`, chained access `person.address.city`.
@@ -378,13 +378,17 @@ An interpolation `{x}` is parsed as `x.as-text` (section 6.1 of the spec), so it
 - The types of native properties and functions are read from the `signature` of each entry in `native.rs`, which also generates the CLI help. Adding a native requires a complete signature: `name(input: type) → type`.
 - An optional type becomes non-optional only in `if property = some` and `filter(it = some)`.
 - The condition of `if` and the it expressions of `filter`, `count-filtered` and `every` must be assertions.
-- Errors that depend on values, such as a division by zero, are reported during execution.
+- Errors that depend on values, such as a division by zero, are reported as `Execution error`, with the property and the cause.
+
+#### 18.9b. Limits
+The spec allows interpreters to limit the size of values (section 6.8). These are the limits of this one:
+- `repeated-list`: 1 000 000 items, including the nested ones.
+- `power` and `round-to`: results of about 300 000 decimal digits.
 
 #### 18.10. Open decisions (pending confirmation)
 - **ISO thousand separator character**: currently a normal space (U+0020). Should it be a narrow no-break space (U+200A) instead? Suggestion: keep U+0020 for simplicity and compatibility.
 - **Canonical `Structure` output form**: currently `name(prop: value, ...)`. Is this the definitive form? Suggestion: yes, it is consistent with constructor syntax.
 - **Nested structures inside `list(...)`**: already implemented; `list(person)` is valid if `person` is a defined structure. Suggestion: keep.
-- **Validation of unused properties**: structure unused validation is implemented (section 18.4: "A declared structure must be used by at least one input, static, output, or derived type; otherwise the module is invalid"). Validation for static, input, and derived properties was considered for MVP 0.1.0 but deferred due to complexity in reliably detecting usage across type expressions and formulas without breaking existing modules. This may be revisited in future versions.
 
 ### 17.OLD. Properties
 

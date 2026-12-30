@@ -39,6 +39,8 @@ pub enum DiagnosticKind {
     InvalidInput,
     TypeMismatch,
     RuleNotMet,
+    /// A valid formula that fails because of the values themselves.
+    Execution,
     NestedText,
 }
 
@@ -87,6 +89,20 @@ impl MelocDiagnostic {
         Self::new(DiagnosticKind::RuleNotMet, message)
     }
 
+    /// Reports an error found while evaluating the formula of `place`.
+    pub(crate) fn during_execution(mut self, place: &str) -> Self {
+        if self.kind != DiagnosticKind::RuleNotMet {
+            self.kind = DiagnosticKind::Execution;
+        }
+        self.within(place)
+    }
+
+    /// Adds the property where the error was found to its message.
+    pub(crate) fn within(mut self, place: &str) -> Self {
+        self.message = format!("{place}: {}", self.message);
+        self
+    }
+
     pub fn nested_text(message: impl Into<String>) -> Self {
         Self::new(DiagnosticKind::NestedText, message)
     }
@@ -120,6 +136,7 @@ impl fmt::Display for MelocDiagnostic {
             DiagnosticKind::InvalidInput => write!(f, "Invalid input: {}", self.message)?,
             DiagnosticKind::TypeMismatch => write!(f, "Type mismatch: {}", self.message)?,
             DiagnosticKind::RuleNotMet => write!(f, "Rule not met: {}", self.message)?,
+            DiagnosticKind::Execution => write!(f, "Execution error: {}", self.message)?,
             DiagnosticKind::NestedText => write!(f, "Nested text parse error: {}", self.message)?,
         }
         if let Some(span) = &self.span {

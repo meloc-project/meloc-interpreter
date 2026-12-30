@@ -144,7 +144,7 @@ pub(crate) fn call_method(
             Ok(RuntimeValue::Number(n.clone() * a))
         }
         (RuntimeValue::Number(n), "divide") => {
-            let a = eval_arg(args, "by", 0, ctx).or_else(|_| eval_arg(args, "number", 0, ctx))?;
+            let a = eval_arg(args, "by", 0, ctx)?;
             let a = as_number(&a)?;
             if a == rat(0) {
                 return Err(MelocDiagnostic::invalid_module("division by zero"));
@@ -152,7 +152,7 @@ pub(crate) fn call_method(
             Ok(RuntimeValue::Number(n.clone() / a))
         }
         (RuntimeValue::Number(n), "modulo") => {
-            let a = eval_arg(args, "by", 0, ctx).or_else(|_| eval_arg(args, "number", 0, ctx))?;
+            let a = eval_arg(args, "by", 0, ctx)?;
             let a = as_number(&a)?;
             if a == rat(0) {
                 return Err(MelocDiagnostic::invalid_module("modulo by zero"));
@@ -198,7 +198,7 @@ pub(crate) fn call_method(
             Ok(RuntimeValue::Number(if negative { -root } else { root }))
         }
         (RuntimeValue::Number(n), "power") => {
-            let a = eval_arg(args, "of", 0, ctx).or_else(|_| eval_arg(args, "number", 0, ctx))?;
+            let a = eval_arg(args, "of", 0, ctx)?;
             let a = as_number(&a)?;
             if !a.is_integer() {
                 return Err(MelocDiagnostic::type_mismatch(
@@ -207,14 +207,15 @@ pub(crate) fn call_method(
             }
             let exponent = num_traits::ToPrimitive::to_i32(&a)
                 .ok_or_else(|| MelocDiagnostic::type_mismatch("power exponent out of range"))?;
+            let bits = n.numer().bits().max(n.denom().bits());
+            check_digits(bits.saturating_mul(exponent.unsigned_abs().into()))?;
             Ok(RuntimeValue::Number(num_traits::Pow::pow(
                 n.clone(),
                 exponent,
             )))
         }
         (RuntimeValue::Number(n), "round-to") => {
-            let a = eval_arg(args, "decimal-places", 0, ctx)
-                .or_else(|_| eval_arg(args, "number", 0, ctx))?;
+            let a = eval_arg(args, "decimal-places", 0, ctx)?;
             let a = as_number(&a)?;
             if !a.is_integer() {
                 return Err(MelocDiagnostic::type_mismatch(
@@ -223,6 +224,7 @@ pub(crate) fn call_method(
             }
             let places = num_traits::ToPrimitive::to_i32(&a)
                 .ok_or_else(|| MelocDiagnostic::type_mismatch("decimal-places out of range"))?;
+            check_digits(u64::from(places.unsigned_abs()) * 4)?;
             let factor = num_traits::Pow::pow(rat(10), places);
             Ok(RuntimeValue::Number((n.clone() * &factor).round() / factor))
         }
@@ -304,7 +306,7 @@ pub(crate) fn call_method(
         (RuntimeValue::Text(s), "capitalized") => Ok(RuntimeValue::Text(capitalize(s))),
         (RuntimeValue::Text(s), "spaces-collapsed") => Ok(RuntimeValue::Text(collapse_spaces(s))),
         (RuntimeValue::Text(s), "split") => {
-            let by = eval_arg(args, "by", 0, ctx).or_else(|_| eval_arg(args, "text", 0, ctx))?;
+            let by = eval_arg(args, "by", 0, ctx)?;
             let by = as_text(&by)?;
             Ok(RuntimeValue::List(
                 s.split(&by)
@@ -328,8 +330,7 @@ pub(crate) fn call_method(
             Ok(items[index - 1].clone())
         }
         (RuntimeValue::List(items), "add") => {
-            let item =
-                eval_arg(args, "item", 0, ctx).or_else(|_| eval_arg(args, "value", 0, ctx))?;
+            let item = eval_arg(args, "item", 0, ctx)?;
             check_item(items, &item, "add")?;
             let mut new_items = items.clone();
             new_items.push(item);
@@ -455,7 +456,7 @@ pub(crate) fn call_method(
             Ok(RuntimeValue::Text(join_items(items, &separator)?))
         }
         (RuntimeValue::List(a), "join") => {
-            let b = eval_arg(args, "list", 0, ctx).or_else(|_| eval_arg(args, "value", 0, ctx))?;
+            let b = eval_arg(args, "list", 0, ctx)?;
             match b {
                 RuntimeValue::List(items) => {
                     let mut result = a.clone();
@@ -486,6 +487,12 @@ pub(crate) fn repeated_list(
     }
     let count = num_traits::ToPrimitive::to_usize(&count)
         .ok_or_else(|| MelocDiagnostic::type_mismatch("repeated-list count out of range"))?;
+    if size(&value).saturating_mul(count) > MAX_ITEMS {
+        return Err(MelocDiagnostic::type_mismatch(format!(
+            "repeated-list is too long: this interpreter admits at most {MAX_ITEMS} items, \
+             including the nested ones"
+        )));
+    }
     Ok(RuntimeValue::List(vec![value; count]))
 }
 
@@ -586,6 +593,31 @@ fn capitalize(s: &str) -> String {
     let mut result: String = first.to_uppercase().collect();
     result.push_str(chars.as_str());
     result
+}
+
+/// Largest list that `repeated-list` builds, counting nested items.
+const MAX_ITEMS: usize = 1_000_000;
+
+/// Largest number that `power` and `round-to` calculate, in binary digits:
+/// about 300 000 decimal ones.
+const MAX_BITS: u64 = 1_000_000;
+
+fn check_digits(bits: u64) -> Result<()> {
+    if bits > MAX_BITS {
+        return Err(MelocDiagnostic::type_mismatch(
+            "the result has too many digits for this interpreter",
+        ));
+    }
+    Ok(())
+}
+
+/// Number of simple values that a value holds.
+fn size(value: &RuntimeValue) -> usize {
+    match value {
+        RuntimeValue::List(items) => items.iter().map(size).sum(),
+        RuntimeValue::Structure { fields, .. } => fields.iter().map(|(_, v)| size(v)).sum(),
+        _ => 1,
+    }
 }
 
 fn join_items(items: &[RuntimeValue], separator: &str) -> Result<String> {

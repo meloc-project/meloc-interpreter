@@ -1,7 +1,7 @@
 //! Validation for Meloc modules (MVP scope).
 
-use crate::error::{DiagnosticKind, MelocDiagnostic, Result};
-use crate::formula::order::calculation_order;
+use crate::error::{MelocDiagnostic, Result};
+use crate::formula::order::{calculation_order, dependency_order};
 use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
 use crate::model::{Derived, Module, Structure};
@@ -27,10 +27,7 @@ pub(crate) fn check_formula_type(
     type_expr: &str,
     env: &TypeEnv,
 ) -> Result<()> {
-    let actual = formula_type(source, env).map_err(|mut err| {
-        err.message = format!("{place}: {}", err.message);
-        err
-    })?;
+    let actual = formula_type(source, env).map_err(|err| err.within(place))?;
     if !Type::parse(type_expr).accepts(&actual) {
         return Err(MelocDiagnostic::type_mismatch(format!(
             "{place}: {field} '{source}' is type [{actual}], but '{type_expr}' was expected"
@@ -65,15 +62,8 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
         env.declare(&property.name, &property.type_expr);
         let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone(), structures.clone())
             .with_selects(&module.selects);
-        let value = evaluate_formula(&property.value, &ctx).map_err(|err| {
-            if err.kind == DiagnosticKind::RuleNotMet {
-                return err;
-            }
-            MelocDiagnostic::invalid_module(format!(
-                "static '{}': invalid value formula '{}'",
-                property.name, property.value
-            ))
-        })?;
+        let value = evaluate_formula(&property.value, &ctx)
+            .map_err(|err| err.during_execution(&format!("static '{}'", property.name)))?;
         if !value_matches_type(&value, &property.type_expr) {
             let actual = runtime_type_name(&value);
             return Err(MelocDiagnostic::type_mismatch(format!(
@@ -141,6 +131,8 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
         }
     }
 
+    reject_endless_structures(module)?;
+
     // Selects share their scope with the properties: `player.x`.
     let mut property_names = std::collections::BTreeSet::new();
     let mut type_names = structure_names.clone();
@@ -185,11 +177,13 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
                 property.name
             )));
         }
-        validate_type_expr_with_names(&property.type_expr, &type_names)?;
+        validate_type_expr_with_names(&property.type_expr, &type_names)
+            .map_err(|err| err.within(&format!("static '{}'", property.name)))?;
         if property.value.trim().is_empty() {
-            return Err(MelocDiagnostic::invalid_module(
-                "static value must not be empty",
-            ));
+            return Err(MelocDiagnostic::invalid_module(format!(
+                "static '{}': value must not be empty",
+                property.name
+            )));
         }
     }
 
@@ -216,7 +210,8 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
                 input.name
             )));
         }
-        validate_type_expr_with_names(&input.type_expr, &type_names)?;
+        validate_type_expr_with_names(&input.type_expr, &type_names)
+            .map_err(|err| err.within(&format!("input '{}'", input.name)))?;
         env.declare(&input.name, &input.type_expr);
     }
 
@@ -235,11 +230,13 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
                 derived.name
             )));
         }
-        validate_type_expr_with_names(&derived.type_expr, &type_names)?;
+        validate_type_expr_with_names(&derived.type_expr, &type_names)
+            .map_err(|err| err.within(&format!("derived '{}'", derived.name)))?;
         if derived.formula.trim().is_empty() {
-            return Err(MelocDiagnostic::invalid_module(
-                "derived formula must not be empty",
-            ));
+            return Err(MelocDiagnostic::invalid_module(format!(
+                "derived '{}': formula must not be empty",
+                derived.name
+            )));
         }
     }
     for derived in deriveds_in_order(module)? {
@@ -254,7 +251,8 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
     }
 
     if let Some(output) = &module.output {
-        validate_type_expr_with_names(&output.type_expr, &type_names)?;
+        validate_type_expr_with_names(&output.type_expr, &type_names)
+            .map_err(|err| err.within("output"))?;
         if output.formula.trim().is_empty() {
             return Err(MelocDiagnostic::invalid_module(
                 "output formula must not be empty",
@@ -299,65 +297,44 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
                     prop.name, structure.name
                 )));
             }
-            validate_type_expr_with_names(&prop.type_expr, &type_names)?;
-        }
-    }
-
-    // A declared structure must be used by at least one input, static, derived
-    // or output type (or referenced from a formula); otherwise it is dead
-    // weight and is rejected.
-    if !module.structures.is_empty() {
-        let mut used_structure_names = std::collections::BTreeSet::new();
-        let collect_used = |source: &str, used: &mut std::collections::BTreeSet<String>| {
-            for name in &structure_names {
-                if source
-                    .split(['.', '?', '(', ')', ',', ' ', '\t', '\n', '"', '{'])
-                    .any(|token| token == *name)
-                {
-                    used.insert(name.clone());
-                }
-            }
-        };
-        // Type expressions at module level.
-        for input in &module.inputs {
-            collect_used(&input.type_expr, &mut used_structure_names);
-        }
-        for static_ in &module.statics {
-            collect_used(&static_.type_expr, &mut used_structure_names);
-        }
-        if let Some(output) = &module.output {
-            collect_used(&output.type_expr, &mut used_structure_names);
-        }
-        // Type expressions inside structure properties.
-        for structure in &module.structures {
-            for prop in &structure.properties {
-                collect_used(&prop.type_expr, &mut used_structure_names);
-            }
-        }
-        for derived in &module.derived {
-            collect_used(&derived.type_expr, &mut used_structure_names);
-            collect_used(&derived.formula, &mut used_structure_names);
-        }
-        // Formulas: output, static values.
-        if let Some(output) = &module.output {
-            collect_used(&output.formula, &mut used_structure_names);
-        }
-        for static_ in &module.statics {
-            collect_used(&static_.value, &mut used_structure_names);
-        }
-        let unused: Vec<_> = structure_names
-            .difference(&used_structure_names)
-            .cloned()
-            .collect();
-        if !unused.is_empty() {
-            return Err(MelocDiagnostic::invalid_module(format!(
-                "structure(s) declared but not used: {}",
-                unused.join(", ")
-            )));
+            validate_type_expr_with_names(&prop.type_expr, &type_names).map_err(|err| {
+                err.within(&format!(
+                    "structure '{}': property '{}'",
+                    structure.name, prop.name
+                ))
+            })?;
         }
     }
 
     Ok(statics)
+}
+
+/// Rejects structures that always need another value of themselves, because no
+/// value of them could ever be built (spec §4.10).
+fn reject_endless_structures(module: &Module) -> Result<()> {
+    let names: Vec<&str> = module.structures.iter().map(|s| s.name.as_str()).collect();
+    let uses: Vec<Vec<usize>> = module
+        .structures
+        .iter()
+        .map(|structure| {
+            structure
+                .properties
+                .iter()
+                .filter_map(|p| {
+                    let needed = Type::parse(&p.type_expr);
+                    names.iter().position(|name| needed.requires(name))
+                })
+                .collect()
+        })
+        .collect();
+    dependency_order(&names, &uses)
+        .map(|_| ())
+        .map_err(|cycle| {
+            MelocDiagnostic::invalid_module(format!(
+                "structures cannot require themselves: {}; make one of the properties optional",
+                cycle.join(" → ")
+            ))
+        })
 }
 
 fn validate_doctype(doctype: &str) -> Result<()> {

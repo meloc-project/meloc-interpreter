@@ -177,7 +177,7 @@ structures:
         ("1", "11", "static 'base'"),
         ("10", "1", "input 'x'"),
         ("9", "1", "derived 'double'"),
-        ("8", "1", "structure 'cell': property 'size'"),
+        ("8", "1", "output: structure 'cell': property 'size'"),
     ] {
         let err = run(x, base).unwrap_err();
         assert!(err.starts_with(&format!("Rule not met: {place}")), "{err}");

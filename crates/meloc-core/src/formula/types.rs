@@ -86,6 +86,25 @@ impl Type {
         }
     }
 
+    /// Whether every value of this type contains a value of type `name`. Lists
+    /// do, because they always have at least one item.
+    pub(crate) fn requires(&self, name: &str) -> bool {
+        match self {
+            Type::Named(own) => own == name,
+            Type::List(item) => item.requires(name),
+            _ => false,
+        }
+    }
+
+    /// The structure held by this type or by the items of its lists.
+    fn structure_inside(&self, env: &TypeEnv) -> Option<&str> {
+        match self {
+            Type::Named(name) if env.structures.contains_key(name) => Some(name),
+            Type::List(inner) | Type::Optional(inner) => inner.structure_inside(env),
+            _ => None,
+        }
+    }
+
     /// Whether a value of type `actual` is valid where `self` is expected.
     pub(crate) fn accepts(&self, actual: &Type) -> bool {
         match (self, actual) {
@@ -354,6 +373,14 @@ fn member(base: &Expr, name: &str, args: Option<&Args>, env: &TypeEnv) -> Result
                 "{what} cannot convert [{base_type}], whose items may be none; remove them first with 'filter(it = some)'"
             ));
         }
+    }
+    if let Some(item) = &item
+        && matches!(name, "as-text" | "join-as-text")
+        && let Some(structure) = item.structure_inside(env)
+    {
+        return mismatch(format!(
+            "{what} cannot convert [{base_type}]: structure '{structure}' has no 'as-text'"
+        ));
     }
     native_call(type_name, name, &what, item, args, env)
 }
