@@ -306,6 +306,7 @@ The field `derived` defines calculated properties. It is optional and contains a
 
 - `name`: mandatory. Admits a safe name. Unique within the module.
 - `type`: mandatory. Admits a type expression: `assertion`, `number`, `text`, `list(...)`, another structure name, or any of those with the optional modifier (`?`).
+- `access`: optional. Admits `open` or `private`. Default is `open`. Private properties are left out of the `ExecutionResult`.
 - `formula`: mandatory. Admits a formula expression that can reference `static`, `input`, previously declared `derived` properties and `structures`.
 
 Derived properties are loaded and calculated in declaration order, after `static` and `inputs` and before `output`. Each derived formula can reference any property above it, including previously calculated derived values.
@@ -374,7 +375,6 @@ An interpolation `{x}` is parsed as `x.as-text` (section 6.1 of the spec), so it
 #### 18.10. Open decisions (pending confirmation)
 - **ISO thousand separator character**: currently a normal space (U+0020). Should it be a narrow no-break space (U+200A) instead? Suggestion: keep U+0020 for simplicity and compatibility.
 - **Canonical `Structure` output form**: currently `name(prop: value, ...)`. Is this the definitive form? Suggestion: yes, it is consistent with constructor syntax.
-- **`access` field on `derived`**: not implemented in MVP (deriveds are read-only). Suggestion: keep it that way until `data`/`actions` are implemented.
 - **Nested structures inside `list(...)`**: already implemented; `list(person)` is valid if `person` is a defined structure. Suggestion: keep.
 - **Validation of unused properties**: structure unused validation is implemented (section 18.4: "A declared structure must be used by at least one input, static, output, or derived type; otherwise the module is invalid"). Validation for static, input, and derived properties was considered for MVP 0.1.0 but deferred due to complexity in reliably detecting usage across type expressions and formulas without breaking existing modules. This may be revisited in future versions.
 

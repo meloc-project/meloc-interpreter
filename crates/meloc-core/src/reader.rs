@@ -27,6 +27,16 @@ fn required_text(pairs: &[(String, Value)], key: &str) -> Result<String> {
         .and_then(|v| as_text(v, key))
 }
 
+fn parse_access(value: &Value, context: &str) -> Result<StaticAccess> {
+    match as_text(value, &format!("{context}.access"))?.as_str() {
+        "open" => Ok(StaticAccess::Open),
+        "private" => Ok(StaticAccess::Private),
+        other => Err(invalid(format!(
+            "invalid {context} access '{other}': expected 'open' or 'private'"
+        ))),
+    }
+}
+
 /// Reads the fields of a `rules` block without interpreting them.
 fn parse_rule_fields(value: &Value, field: &str) -> Result<Vec<(String, String)>> {
     value
@@ -80,18 +90,7 @@ fn parse_static(pairs: &[(String, Value)]) -> Result<Static> {
             "name" => name = Some(as_text(value, "static.name")?),
             "type" => type_expr = Some(as_text(value, "static.type")?),
             "rules" => rules = parse_rule_fields(value, "static.rules")?,
-            "access" => {
-                let access_str = as_text(value, "static.access")?;
-                access = match access_str.as_str() {
-                    "open" => StaticAccess::Open,
-                    "private" => StaticAccess::Private,
-                    other => {
-                        return Err(invalid(format!(
-                            "invalid static access '{other}': expected 'open' or 'private'"
-                        )));
-                    }
-                };
-            }
+            "access" => access = parse_access(value, "static")?,
             "value" => value_str = Some(as_text(value, "static.value")?),
             other => return Err(invalid(format!("unexpected field '{other}' in static"))),
         }
@@ -142,18 +141,7 @@ fn parse_structure_property(pairs: &[(String, Value)]) -> Result<StructureProper
             "name" => name = Some(as_text(value, "structure.property.name")?),
             "type" => type_expr = Some(as_text(value, "structure.property.type")?),
             "rules" => rules = parse_rule_fields(value, "structure.property.rules")?,
-            "access" => {
-                let access_str = as_text(value, "structure.property.access")?;
-                access = match access_str.as_str() {
-                    "open" => StaticAccess::Open,
-                    "private" => StaticAccess::Private,
-                    other => {
-                        return Err(invalid(format!(
-                            "invalid structure property access '{other}': expected 'open' or 'private'"
-                        )));
-                    }
-                };
-            }
+            "access" => access = parse_access(value, "structure.property")?,
             other => {
                 return Err(invalid(format!(
                     "unexpected field '{other}' in structure property"
@@ -206,6 +194,7 @@ fn parse_derived(pairs: &[(String, Value)]) -> Result<Derived> {
     let mut rules = Vec::new();
     let mut name = None;
     let mut type_expr = None;
+    let mut access = StaticAccess::Open;
     let mut formula = None;
 
     for (key, value) in pairs {
@@ -213,6 +202,7 @@ fn parse_derived(pairs: &[(String, Value)]) -> Result<Derived> {
             "name" => name = Some(as_text(value, "derived.name")?),
             "type" => type_expr = Some(as_text(value, "derived.type")?),
             "rules" => rules = parse_rule_fields(value, "derived.rules")?,
+            "access" => access = parse_access(value, "derived")?,
             "formula" => formula = Some(as_text(value, "derived.formula")?),
             other => return Err(invalid(format!("unexpected field '{other}' in derived"))),
         }
@@ -225,6 +215,7 @@ fn parse_derived(pairs: &[(String, Value)]) -> Result<Derived> {
         name,
         rules: Rules::parse(&place, &type_expr, &rules)?,
         type_expr,
+        access,
         formula: formula.ok_or_else(|| invalid("missing required field 'derived.formula'"))?,
     })
 }
@@ -244,6 +235,8 @@ pub fn parse_module(source: &str) -> Result<Module> {
     let doctype = required_text(pairs, "doctype")?;
     let name = required_text(pairs, "name")?;
 
+    let mut display_name = None;
+    let mut version = None;
     let mut statics = Vec::new();
     let mut inputs = Vec::new();
     let mut output = None;
@@ -253,6 +246,8 @@ pub fn parse_module(source: &str) -> Result<Module> {
     for (key, value) in pairs {
         match key.as_str() {
             "doctype" | "name" => {}
+            "display-name" => display_name = Some(as_text(value, "display-name")?),
+            "version" => version = Some(as_text(value, "version")?),
             "static" => {
                 let items = value
                     .as_list()
@@ -312,6 +307,8 @@ pub fn parse_module(source: &str) -> Result<Module> {
     Ok(Module {
         doctype,
         name,
+        display_name,
+        version,
         statics,
         inputs,
         output,

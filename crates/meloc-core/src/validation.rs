@@ -84,6 +84,20 @@ pub fn validate_module(module: &Module) -> Result<()> {
 pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
     validate_doctype(&module.doctype)?;
     validate_safe_name(&module.name, "module name")?;
+    if let Some(display_name) = &module.display_name
+        && display_name.trim().is_empty()
+    {
+        return Err(MelocDiagnostic::invalid_module(
+            "display-name must not be empty",
+        ));
+    }
+    if let Some(version) = &module.version
+        && !is_semver(version)
+    {
+        return Err(MelocDiagnostic::invalid_module(format!(
+            "invalid version '{version}': expected a complete semantic version, such as '1.0.0'"
+        )));
+    }
 
     // Structure names are collected first so property type expressions can
     // reference other structures (forward references allowed, anidación).
@@ -229,8 +243,8 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
         }
     }
 
-    // A declared structure must be used by at least one input, static or
-    // output type (or referenced from a formula); otherwise it is dead
+    // A declared structure must be used by at least one input, static, derived
+    // or output type (or referenced from a formula); otherwise it is dead
     // weight and is rejected.
     if !module.structures.is_empty() {
         let mut used_structure_names = std::collections::BTreeSet::new();
@@ -259,6 +273,10 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
             for prop in &structure.properties {
                 collect_used(&prop.type_expr, &mut used_structure_names);
             }
+        }
+        for derived in &module.derived {
+            collect_used(&derived.type_expr, &mut used_structure_names);
+            collect_used(&derived.formula, &mut used_structure_names);
         }
         // Formulas: output, static values.
         if let Some(output) = &module.output {
@@ -299,19 +317,33 @@ fn validate_doctype(doctype: &str) -> Result<()> {
     Ok(())
 }
 
+/// Semantic Versioning 2.0.0: `MAJOR.MINOR.PATCH[-pre-release][+build]`.
 fn is_semver(version: &str) -> bool {
-    // Accept MAJOR.MINOR.PATCH with optional pre-release/build metadata.
-    let core = version.split(['-', '+']).next().unwrap_or(version);
-    let mut parts = core.split('.');
-    let (Some(major), Some(minor), Some(patch)) = (parts.next(), parts.next(), parts.next()) else {
-        return false;
+    let is_number = |part: &str| {
+        !part.is_empty()
+            && part.chars().all(|c| c.is_ascii_digit())
+            && (part == "0" || !part.starts_with('0'))
     };
-    if parts.next().is_some() {
-        return false;
-    }
-    [major, minor, patch]
-        .iter()
-        .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+    let is_identifier = |part: &str| {
+        !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    };
+    let (rest, build) = match version.split_once('+') {
+        Some((rest, build)) => (rest, Some(build)),
+        None => (version, None),
+    };
+    let (core, pre_release) = match rest.split_once('-') {
+        Some((core, pre_release)) => (core, Some(pre_release)),
+        None => (rest, None),
+    };
+    core.split('.').count() == 3
+        && core.split('.').all(is_number)
+        && build.is_none_or(|b| b.split('.').all(is_identifier))
+        && pre_release.is_none_or(|p| {
+            p.split('.').all(|part| {
+                is_identifier(part)
+                    && (is_number(part) || !part.chars().all(|c| c.is_ascii_digit()))
+            })
+        })
 }
 
 pub fn runtime_type_name(value: &RuntimeValue) -> String {

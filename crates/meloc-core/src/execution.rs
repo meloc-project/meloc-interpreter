@@ -3,16 +3,18 @@
 use crate::error::{MelocDiagnostic, Result};
 use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
-use crate::model::{Module, Structure};
+use crate::model::{Module, StaticAccess, Structure};
 use crate::validation::validate_module_with_statics;
 use crate::value::RuntimeValue;
 use std::collections::BTreeMap;
 
+/// The properties that can be read from outside, without the private ones.
 #[derive(Debug)]
 pub struct ExecutionResult {
     pub output: Option<RuntimeValue>,
     pub inputs: BTreeMap<String, RuntimeValue>,
     pub statics: BTreeMap<String, RuntimeValue>,
+    pub deriveds: BTreeMap<String, RuntimeValue>,
 }
 
 pub fn execute_module(
@@ -98,10 +100,23 @@ pub fn execute_module(
         None
     };
 
+    let mut statics = statics;
+    for property in &module.statics {
+        if property.access == StaticAccess::Private {
+            statics.remove(&property.name);
+        }
+    }
+    for property in &module.derived {
+        if property.access == StaticAccess::Private {
+            deriveds.remove(&property.name);
+        }
+    }
+
     Ok(ExecutionResult {
         output,
         inputs: resolved,
         statics,
+        deriveds,
     })
 }
 

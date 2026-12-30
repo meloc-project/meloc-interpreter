@@ -11,7 +11,7 @@ pub struct Input {
     pub rules: Rules,
 }
 
-/// Access rule for static properties.
+/// Access rule for static, derived and structure properties.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StaticAccess {
     Open,
@@ -68,6 +68,7 @@ pub struct Derived {
     /// Raw type expression as written in the document.
     pub type_expr: String,
     pub rules: Rules,
+    pub access: StaticAccess,
     /// Raw formula expression producing the derived value.
     pub formula: String,
 }
@@ -84,6 +85,10 @@ pub struct Structure {
 pub struct Module {
     pub doctype: String,
     pub name: String,
+    /// Natural name of the module.
+    pub display_name: Option<String>,
+    /// Version of the module itself.
+    pub version: Option<String>,
     pub statics: Vec<Static>,
     pub inputs: Vec<Input>,
     pub output: Option<Output>,

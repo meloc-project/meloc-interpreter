@@ -6,9 +6,9 @@ use std::path::PathBuf;
 
 const LONG_ABOUT: &str = r#"
 Meloc executes self-contained modules: a `.meloc` document receives inputs and produces one output.
-Only file execution is included in this simplified build. `static`, `inputs`, `output`, `formula`,
-type checking and deterministic evaluation are supported; `data`, `derived`, `operations`, `actions`,
-`selects` and mutation are not implemented.
+Only file execution is included in this simplified build. `static`, `inputs`, `derived`,
+`output`, `structures`, `rules`, type checking and deterministic evaluation are supported; `selects`
+is not implemented yet.
 "#;
 
 const FILE_LONG_HELP: &str = r#"
