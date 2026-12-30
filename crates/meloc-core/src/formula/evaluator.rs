@@ -1,6 +1,6 @@
 //! Expression evaluator for Meloc formulas.
 
-use crate::error::{MelocDiagnostic, Result};
+use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use crate::model::{Select, Structure};
 use crate::validation::{runtime_type_name, value_matches_type};
 use crate::value::RuntimeValue;
@@ -125,10 +125,13 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
                 match eval(part, ctx)? {
                     RuntimeValue::Text(text) => result.push_str(&text),
                     value => {
-                        return Err(MelocDiagnostic::type_mismatch(format!(
-                            "{} cannot be interpolated into a text",
-                            runtime_type_name(&value)
-                        )));
+                        return Err(MelocDiagnostic::new(
+                            ErrorCode::TypeMismatch,
+                            format!(
+                                "{} cannot be interpolated into a text",
+                                runtime_type_name(&value)
+                            ),
+                        ));
                     }
                 }
             }
@@ -136,9 +139,12 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
         }
         Expr::Property(name) => {
             if name == "it" {
-                ctx.it
-                    .clone()
-                    .ok_or_else(|| MelocDiagnostic::invalid_module("'it' is not available here"))
+                ctx.it.clone().ok_or_else(|| {
+                    MelocDiagnostic::new(
+                        ErrorCode::TypeItNotAvailable,
+                        "'it' is not available here",
+                    )
+                })
             } else {
                 ctx.inputs
                     .get(name)
@@ -146,7 +152,10 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
                     .or_else(|| ctx.deriveds.get(name))
                     .cloned()
                     .ok_or_else(|| {
-                        MelocDiagnostic::invalid_module(format!("unknown property '{name}'"))
+                        MelocDiagnostic::new(
+                            ErrorCode::TypeUnknownProperty,
+                            format!("unknown property '{name}'"),
+                        )
                     })
             }
         }
@@ -168,7 +177,10 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
         }
         Expr::StructureConstructor { name, args } => {
             let structure = ctx.structures.get(name).ok_or_else(|| {
-                MelocDiagnostic::invalid_module(format!("unknown structure '{name}'"))
+                MelocDiagnostic::new(
+                    ErrorCode::TypeUnknownConstructor,
+                    format!("unknown structure '{name}'"),
+                )
             })?;
             let names: Vec<&str> = structure
                 .properties
@@ -182,19 +194,22 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
                     Some(arg) => eval(arg, ctx)?,
                     None if Type::parse(&prop.type_expr).accepts(&Type::None) => RuntimeValue::None,
                     None => {
-                        return Err(MelocDiagnostic::invalid_module(format!(
-                            "structure '{name}': property '{}' is missing",
-                            prop.name
-                        )));
+                        return Err(MelocDiagnostic::new(
+                            ErrorCode::TypeMissingInput,
+                            format!("structure '{name}': property '{}' is missing", prop.name),
+                        ));
                     }
                 };
                 if !value_matches_type(&value, &prop.type_expr) {
-                    return Err(MelocDiagnostic::type_mismatch(format!(
-                        "structure '{name}': property '{}' is type [{}], but '{}' was expected",
-                        prop.name,
-                        runtime_type_name(&value),
-                        prop.type_expr
-                    )));
+                    return Err(MelocDiagnostic::new(
+                        ErrorCode::TypeMismatch,
+                        format!(
+                            "structure '{name}': property '{}' is type [{}], but '{}' was expected",
+                            prop.name,
+                            runtime_type_name(&value),
+                            prop.type_expr
+                        ),
+                    ));
                 }
                 prop.rules.check(
                     &format!("structure '{name}': property '{}'", prop.name),
@@ -223,7 +238,8 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
             }
             let list = RuntimeValue::List(values);
             if Type::of_value(&list).is_none() {
-                return Err(MelocDiagnostic::type_mismatch(
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::TypeMixedTypes,
                     "list constructor cannot create a multi-type list",
                 ));
             }
@@ -255,7 +271,10 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
             let v = eval(inner, ctx)?;
             match v {
                 RuntimeValue::Assertion(b) => Ok(RuntimeValue::Assertion(!b)),
-                _ => Err(MelocDiagnostic::invalid_module("not requires an assertion")),
+                _ => Err(MelocDiagnostic::new(
+                    ErrorCode::TypeMismatch,
+                    "not requires an assertion",
+                )),
             }
         }
     }
@@ -264,10 +283,10 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
 pub(crate) fn as_assertion(value: &RuntimeValue) -> Result<bool> {
     match value {
         RuntimeValue::Assertion(v) => Ok(*v),
-        _ => Err(MelocDiagnostic::type_mismatch(format!(
-            "expected an assertion, found {}",
-            runtime_type_name(value)
-        ))),
+        _ => Err(MelocDiagnostic::new(
+            ErrorCode::TypeMismatch,
+            format!("expected an assertion, found {}", runtime_type_name(value)),
+        )),
     }
 }
 
@@ -276,22 +295,42 @@ fn apply_binary(op: BinOp, l: RuntimeValue, r: RuntimeValue) -> Result<RuntimeVa
         BinOp::And => {
             let lb = match l {
                 RuntimeValue::Assertion(v) => v,
-                _ => return Err(MelocDiagnostic::invalid_module("and requires assertions")),
+                _ => {
+                    return Err(MelocDiagnostic::new(
+                        ErrorCode::TypeMismatch,
+                        "and requires assertions",
+                    ));
+                }
             };
             let rb = match r {
                 RuntimeValue::Assertion(v) => v,
-                _ => return Err(MelocDiagnostic::invalid_module("and requires assertions")),
+                _ => {
+                    return Err(MelocDiagnostic::new(
+                        ErrorCode::TypeMismatch,
+                        "and requires assertions",
+                    ));
+                }
             };
             Ok(RuntimeValue::Assertion(lb && rb))
         }
         BinOp::Or => {
             let lb = match l {
                 RuntimeValue::Assertion(v) => v,
-                _ => return Err(MelocDiagnostic::invalid_module("or requires assertions")),
+                _ => {
+                    return Err(MelocDiagnostic::new(
+                        ErrorCode::TypeMismatch,
+                        "or requires assertions",
+                    ));
+                }
             };
             let rb = match r {
                 RuntimeValue::Assertion(v) => v,
-                _ => return Err(MelocDiagnostic::invalid_module("or requires assertions")),
+                _ => {
+                    return Err(MelocDiagnostic::new(
+                        ErrorCode::TypeMismatch,
+                        "or requires assertions",
+                    ));
+                }
             };
             Ok(RuntimeValue::Assertion(lb || rb))
         }
@@ -301,7 +340,8 @@ fn apply_binary(op: BinOp, l: RuntimeValue, r: RuntimeValue) -> Result<RuntimeVa
             let ln = match l {
                 RuntimeValue::Number(v) => v,
                 _ => {
-                    return Err(MelocDiagnostic::invalid_module(
+                    return Err(MelocDiagnostic::new(
+                        ErrorCode::TypeMismatch,
                         "comparison requires numbers",
                     ));
                 }
@@ -309,7 +349,8 @@ fn apply_binary(op: BinOp, l: RuntimeValue, r: RuntimeValue) -> Result<RuntimeVa
             let rn = match r {
                 RuntimeValue::Number(v) => v,
                 _ => {
-                    return Err(MelocDiagnostic::invalid_module(
+                    return Err(MelocDiagnostic::new(
+                        ErrorCode::TypeMismatch,
                         "comparison requires numbers",
                     ));
                 }
@@ -374,7 +415,12 @@ pub(crate) fn eval_arg(
     } else {
         args.get(pos)
     }
-    .ok_or_else(|| MelocDiagnostic::invalid_module(format!("missing argument '{named}'")))?;
+    .ok_or_else(|| {
+        MelocDiagnostic::new(
+            ErrorCode::TypeMissingInput,
+            format!("missing argument '{named}'"),
+        )
+    })?;
     eval(&arg.1, ctx)
 }
 
@@ -402,7 +448,12 @@ pub fn rat(n: i64) -> BigRational {
 
 pub fn parse_rational(s: &str) -> Result<BigRational> {
     let original = s.trim();
-    let invalid = || MelocDiagnostic::invalid_module(format!("invalid number '{original}'"));
+    let invalid = || {
+        MelocDiagnostic::new(
+            ErrorCode::SyntaxUnexpectedToken,
+            format!("invalid number '{original}'"),
+        )
+    };
 
     // Repeating decimals: `0.3...` means 0.333..., `0.33...` the same value.
     // Fraction syntax like `1/3` is not accepted in Meloc.

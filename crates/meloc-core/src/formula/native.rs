@@ -1,6 +1,6 @@
 //! Native properties, functions and helpers.
 
-use crate::error::{MelocDiagnostic, Result};
+use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use crate::value::RuntimeValue;
 use num_rational::BigRational;
 use unicode_segmentation::UnicodeSegmentation;
@@ -24,9 +24,10 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
             "is-even" => Ok(RuntimeValue::Assertion(n.clone() % rat(2) == rat(0))),
             "is-odd" => Ok(RuntimeValue::Assertion(n.clone() % rat(2) != rat(0))),
             "with-thousand-separators" => Ok(RuntimeValue::Text(with_thousand_separators(n))),
-            _ => Err(MelocDiagnostic::invalid_module(format!(
-                "unknown number property '{name}'"
-            ))),
+            _ => Err(MelocDiagnostic::new(
+                ErrorCode::TypeUnknownMember,
+                format!("unknown number property '{name}'"),
+            )),
         },
         RuntimeValue::Text(s) => match name {
             "count" => Ok(RuntimeValue::Number(BigRational::new(
@@ -51,21 +52,26 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
                     parse_rational(s).ok()
                 };
                 number.map(RuntimeValue::Number).ok_or_else(|| {
-                    MelocDiagnostic::type_mismatch(format!(
-                        "text '{s}' cannot be interpreted as number"
-                    ))
+                    MelocDiagnostic::new(
+                        ErrorCode::ValueNotANumber,
+                        format!("text '{s}' cannot be interpreted as number"),
+                    )
                 })
             }
             "as-assertion" => match s.as_str() {
                 "yes" => Ok(RuntimeValue::Assertion(true)),
                 "no" => Ok(RuntimeValue::Assertion(false)),
-                _ => Err(MelocDiagnostic::type_mismatch(format!(
-                    "text '{s}' cannot be interpreted as assertion; expected 'yes' or 'no'"
-                ))),
+                _ => Err(MelocDiagnostic::new(
+                    ErrorCode::ValueNotAnAssertion,
+                    format!(
+                        "text '{s}' cannot be interpreted as assertion; expected 'yes' or 'no'"
+                    ),
+                )),
             },
-            _ => Err(MelocDiagnostic::invalid_module(format!(
-                "unknown text property '{name}'"
-            ))),
+            _ => Err(MelocDiagnostic::new(
+                ErrorCode::TypeUnknownMember,
+                format!("unknown text property '{name}'"),
+            )),
         },
         RuntimeValue::List(items) => match name {
             "count" => Ok(RuntimeValue::Number(BigRational::new(
@@ -76,7 +82,8 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
                 let mut total = BigRational::from_integer(num_bigint::BigInt::from(0));
                 for item in items {
                     let RuntimeValue::Number(n) = item else {
-                        return Err(MelocDiagnostic::type_mismatch(
+                        return Err(MelocDiagnostic::new(
+                            ErrorCode::TypeMismatch,
                             "list.sum requires all items to be numbers",
                         ));
                     };
@@ -91,35 +98,42 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
             }
             "as-list" => Ok(RuntimeValue::List(items.clone())),
             "as-text" => Ok(RuntimeValue::Text(join_items(items, "")?)),
-            _ => Err(MelocDiagnostic::invalid_module(format!(
-                "unknown list property '{name}'"
-            ))),
+            _ => Err(MelocDiagnostic::new(
+                ErrorCode::TypeUnknownMember,
+                format!("unknown list property '{name}'"),
+            )),
         },
         RuntimeValue::Option { select, .. } => match name {
             "as-text" => Ok(RuntimeValue::Text(base.to_text())),
-            _ => Err(MelocDiagnostic::invalid_module(format!(
-                "unknown property '{name}' of select '{select}'"
-            ))),
+            _ => Err(MelocDiagnostic::new(
+                ErrorCode::TypeUnknownMember,
+                format!("unknown property '{name}' of select '{select}'"),
+            )),
         },
         RuntimeValue::Assertion(_) => match name {
             "as-text" => Ok(RuntimeValue::Text(base.to_text())),
-            _ => Err(MelocDiagnostic::invalid_module(format!(
-                "unknown assertion property '{name}'"
-            ))),
+            _ => Err(MelocDiagnostic::new(
+                ErrorCode::TypeUnknownMember,
+                format!("unknown assertion property '{name}'"),
+            )),
         },
-        RuntimeValue::None | RuntimeValue::Some => Err(MelocDiagnostic::invalid_module(format!(
-            "{} has no attributes or functions: '{name}' is not available",
-            base.to_meloc()
-        ))),
+        RuntimeValue::None | RuntimeValue::Some => Err(MelocDiagnostic::new(
+            ErrorCode::TypeUnknownMember,
+            format!(
+                "{} has no attributes or functions: '{name}' is not available",
+                base.to_meloc()
+            ),
+        )),
         RuntimeValue::Structure { fields, .. } => {
             match fields.iter().find(|(prop, _)| prop == name) {
                 Some((_, value)) => Ok(value.clone()),
                 None if name == "values" => Ok(RuntimeValue::List(
                     fields.iter().map(|(_, value)| value.clone()).collect(),
                 )),
-                None => Err(MelocDiagnostic::invalid_module(format!(
-                    "unknown structure property '{name}'"
-                ))),
+                None => Err(MelocDiagnostic::new(
+                    ErrorCode::TypeUnknownMember,
+                    format!("unknown structure property '{name}'"),
+                )),
             }
         }
     }
@@ -152,7 +166,10 @@ pub(crate) fn call_method(
             let a = eval_arg(args, "by", 0, ctx)?;
             let a = as_number(&a)?;
             if a == rat(0) {
-                return Err(MelocDiagnostic::invalid_module("division by zero"));
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::ValueDivisionByZero,
+                    "division by zero",
+                ));
             }
             Ok(RuntimeValue::Number(n.clone() / a))
         }
@@ -160,59 +177,76 @@ pub(crate) fn call_method(
             let a = eval_arg(args, "by", 0, ctx)?;
             let a = as_number(&a)?;
             if a == rat(0) {
-                return Err(MelocDiagnostic::invalid_module("modulo by zero"));
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::ValueDivisionByZero,
+                    "modulo by zero",
+                ));
             }
             // the result has the sign of the divisor
             Ok(RuntimeValue::Number((n.clone() % &a + &a) % a))
         }
         (RuntimeValue::Number(n), "root") => {
-            let degree = eval_arg(args, "degree", 0, ctx)?;
-            let degree = as_number(&degree)?;
-            if !degree.is_integer() || degree <= rat(0) {
-                return Err(MelocDiagnostic::type_mismatch(
-                    "root degree must be a positive whole number",
-                ));
-            }
-            let degree = num_traits::ToPrimitive::to_u32(&degree).ok_or_else(|| {
-                MelocDiagnostic::type_mismatch("root degree must be a positive whole number")
-            })?;
-            if degree == 0 {
-                return Err(MelocDiagnostic::type_mismatch("root degree cannot be zero"));
-            }
+            let degree = as_number(&eval_arg(args, "degree", 0, ctx)?)?;
+            check_at_least_one("degree", &degree)?;
+            let degree = num_traits::ToPrimitive::to_u32(&degree)
+                .ok_or_else(|| limit_exceeded("the largest degree of a root is 4294967295"))?;
             if degree == 1 {
                 return Ok(RuntimeValue::Number(n.clone()));
             }
             let negative = n.numer() < &num_bigint::BigInt::from(0);
             if negative && degree % 2 == 0 {
-                return Err(MelocDiagnostic::type_mismatch(
-                    "even root degree cannot be applied to a negative number",
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::ValueNoExactRoot,
+                    format!(
+                        "number {} has no exact root of degree {degree}",
+                        RuntimeValue::Number(n.clone()).to_text()
+                    ),
                 ));
             }
             let num_abs = num_traits::Signed::abs(n.numer());
             let den = n.denom();
             let Some(num_root) = bigint_nth_root(&num_abs, degree) else {
-                return Err(MelocDiagnostic::type_mismatch(format!(
-                    "number {n} has no exact root of degree {degree}"
-                )));
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::ValueNoExactRoot,
+                    format!(
+                        "number {} has no exact root of degree {degree}",
+                        RuntimeValue::Number(n.clone()).to_text()
+                    ),
+                ));
             };
             let Some(den_root) = bigint_nth_root(den, degree) else {
-                return Err(MelocDiagnostic::type_mismatch(format!(
-                    "number {n} has no exact root of degree {degree}"
-                )));
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::ValueNoExactRoot,
+                    format!(
+                        "number {} has no exact root of degree {degree}",
+                        RuntimeValue::Number(n.clone()).to_text()
+                    ),
+                ));
             };
             let root = BigRational::new(num_root, den_root);
             Ok(RuntimeValue::Number(if negative { -root } else { root }))
         }
         (RuntimeValue::Number(n), "power") => {
-            let a = eval_arg(args, "of", 0, ctx)?;
-            let a = as_number(&a)?;
-            if !a.is_integer() {
-                return Err(MelocDiagnostic::type_mismatch(
-                    "power exponent must be a whole number",
+            let a = as_number(&eval_arg(args, "of", 0, ctx)?)?;
+            check_whole("of", &a)?;
+            if *n == rat(0) && a < rat(0) {
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::ValueDivisionByZero,
+                    "zero cannot have a negative exponent",
                 ));
             }
-            let exponent = num_traits::ToPrimitive::to_i32(&a)
-                .ok_or_else(|| MelocDiagnostic::type_mismatch("power exponent out of range"))?;
+            // 0, 1 and -1 never grow
+            if n.is_integer() && n.numer().bits() <= 1 {
+                let is_even = (&a / rat(2)).is_integer();
+                return Ok(RuntimeValue::Number(
+                    if a == rat(0) || (is_even && *n != rat(0)) {
+                        rat(1)
+                    } else {
+                        n.clone()
+                    },
+                ));
+            }
+            let exponent = num_traits::ToPrimitive::to_i32(&a).ok_or_else(too_many_digits)?;
             let bits = n.numer().bits().max(n.denom().bits());
             check_digits(bits.saturating_mul(exponent.unsigned_abs().into()))?;
             Ok(RuntimeValue::Number(num_traits::Pow::pow(
@@ -221,15 +255,9 @@ pub(crate) fn call_method(
             )))
         }
         (RuntimeValue::Number(n), "round-to") => {
-            let a = eval_arg(args, "decimal-places", 0, ctx)?;
-            let a = as_number(&a)?;
-            if !a.is_integer() {
-                return Err(MelocDiagnostic::type_mismatch(
-                    "decimal-places must be a whole number",
-                ));
-            }
-            let places = num_traits::ToPrimitive::to_i32(&a)
-                .ok_or_else(|| MelocDiagnostic::type_mismatch("decimal-places out of range"))?;
+            let a = as_number(&eval_arg(args, "decimal-places", 0, ctx)?)?;
+            check_whole("decimal-places", &a)?;
+            let places = num_traits::ToPrimitive::to_i32(&a).ok_or_else(too_many_digits)?;
             check_digits(u64::from(places.unsigned_abs()) * 4)?;
             let factor = num_traits::Pow::pow(rat(10), places);
             Ok(RuntimeValue::Number((n.clone() * &factor).round() / factor))
@@ -240,8 +268,13 @@ pub(crate) fn call_method(
             let max = eval_arg(args, "max", 1, ctx)?;
             let max = as_number(&max)?;
             if min > max {
-                return Err(MelocDiagnostic::invalid_module(
-                    "clamp min cannot be greater than max",
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::ValueOutOfRange,
+                    format!(
+                        "input 'min' must not be greater than 'max', found {} and {}",
+                        RuntimeValue::Number(min.clone()).to_text(),
+                        RuntimeValue::Number(max.clone()).to_text()
+                    ),
                 ));
             }
             if n < &min {
@@ -274,7 +307,8 @@ pub(crate) fn call_method(
             let a = eval_arg(args, "text", 0, ctx)?;
             match a {
                 RuntimeValue::Text(a) => Ok(RuntimeValue::Text(format!("{s}{a}"))),
-                _ => Err(MelocDiagnostic::invalid_module(
+                _ => Err(MelocDiagnostic::new(
+                    ErrorCode::TypeMismatch,
                     "text.add requires a text argument",
                 )),
             }
@@ -321,19 +355,8 @@ pub(crate) fn call_method(
             ))
         }
         (RuntimeValue::List(items), "get") => {
-            let index = eval_arg(args, "index", 0, ctx)?;
-            let index_value = as_number(&index)?;
-            if !index_value.is_integer() || index_value < rat(0) {
-                return Err(MelocDiagnostic::type_mismatch(
-                    "list index must be a non-negative whole number",
-                ));
-            }
-            let index = num_traits::ToPrimitive::to_usize(&index_value)
-                .ok_or_else(|| MelocDiagnostic::type_mismatch("list index out of range"))?;
-            if index == 0 || index > items.len() {
-                return Err(MelocDiagnostic::invalid_module("list index out of range"));
-            }
-            Ok(items[index - 1].clone())
+            let index = position(items, &eval_arg(args, "index", 0, ctx)?)?;
+            Ok(items[index].clone())
         }
         (RuntimeValue::List(items), "add") => {
             let item = eval_arg(args, "item", 0, ctx)?;
@@ -343,22 +366,11 @@ pub(crate) fn call_method(
             Ok(RuntimeValue::List(new_items))
         }
         (RuntimeValue::List(items), "set") => {
-            let index = eval_arg(args, "index", 0, ctx)?;
-            let index_value = as_number(&index)?;
-            if !index_value.is_integer() || index_value < rat(0) {
-                return Err(MelocDiagnostic::type_mismatch(
-                    "list index must be a non-negative whole number",
-                ));
-            }
-            let index = num_traits::ToPrimitive::to_usize(&index_value)
-                .ok_or_else(|| MelocDiagnostic::type_mismatch("list index out of range"))?;
+            let index = position(items, &eval_arg(args, "index", 0, ctx)?)?;
             let value = eval_arg(args, "value", 1, ctx)?;
-            if index == 0 || index > items.len() {
-                return Err(MelocDiagnostic::invalid_module("list index out of range"));
-            }
             check_item(items, &value, "set")?;
             let mut new_items = items.clone();
-            new_items[index - 1] = value;
+            new_items[index] = value;
             Ok(RuntimeValue::List(new_items))
         }
         (RuntimeValue::List(items), "replace-all") => {
@@ -404,7 +416,8 @@ pub(crate) fn call_method(
         )),
         (RuntimeValue::List(items), "transform") => {
             if args.is_empty() {
-                return Err(MelocDiagnostic::invalid_module(
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::TypeMismatch,
                     "transform requires an it-expression",
                 ));
             }
@@ -419,7 +432,8 @@ pub(crate) fn call_method(
         }
         (RuntimeValue::List(items), "every") => {
             if args.is_empty() {
-                return Err(MelocDiagnostic::invalid_module(
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::TypeMismatch,
                     "every requires an it-expression",
                 ));
             }
@@ -437,14 +451,16 @@ pub(crate) fn call_method(
         }
         (RuntimeValue::List(items), "sum") => {
             if !args.is_empty() {
-                return Err(MelocDiagnostic::invalid_module(
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::TypeMismatch,
                     "list.sum takes no arguments",
                 ));
             }
             let mut total = BigRational::from_integer(num_bigint::BigInt::from(0));
             for item in items {
                 let RuntimeValue::Number(n) = item else {
-                    return Err(MelocDiagnostic::type_mismatch(
+                    return Err(MelocDiagnostic::new(
+                        ErrorCode::TypeMismatch,
                         "list.sum requires all items to be numbers",
                     ));
                 };
@@ -455,7 +471,8 @@ pub(crate) fn call_method(
         (RuntimeValue::List(items), "join-as-text") => {
             let separator = eval_arg(args, "separator", 0, ctx)?;
             let RuntimeValue::Text(separator) = separator else {
-                return Err(MelocDiagnostic::type_mismatch(
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::TypeMismatch,
                     "join-as-text separator must be text",
                 ));
             };
@@ -469,13 +486,17 @@ pub(crate) fn call_method(
                     result.extend(items);
                     Ok(RuntimeValue::List(result))
                 }
-                _ => Err(MelocDiagnostic::invalid_module("join requires a list")),
+                _ => Err(MelocDiagnostic::new(
+                    ErrorCode::TypeMismatch,
+                    "join requires a list",
+                )),
             }
         }
         (base, attr) if args.is_empty() => attribute(base, attr),
-        _ => Err(MelocDiagnostic::invalid_module(format!(
-            "unknown method '{name}' on value"
-        ))),
+        _ => Err(MelocDiagnostic::new(
+            ErrorCode::TypeMismatch,
+            format!("unknown method '{name}' on value"),
+        )),
     }
 }
 
@@ -486,19 +507,14 @@ pub(crate) fn repeated_list(
 ) -> Result<RuntimeValue> {
     let value = eval_arg(args, "value", 0, ctx)?;
     let count = as_number(&eval_arg(args, "count", 1, ctx)?)?;
-    if !count.is_integer() || count < rat(1) {
-        return Err(MelocDiagnostic::type_mismatch(
-            "repeated-list count must be a whole number greater than or equal to 1",
-        ));
-    }
+    check_at_least_one("count", &count)?;
     let count = num_traits::ToPrimitive::to_usize(&count)
-        .ok_or_else(|| MelocDiagnostic::type_mismatch("repeated-list count out of range"))?;
-    if size(&value).saturating_mul(count) > MAX_ITEMS {
-        return Err(MelocDiagnostic::type_mismatch(format!(
-            "repeated-list is too long: this interpreter admits at most {MAX_ITEMS} items, \
-             including the nested ones"
-        )));
-    }
+        .filter(|count| size(&value).saturating_mul(*count) <= MAX_ITEMS)
+        .ok_or_else(|| {
+            limit_exceeded(&format!(
+                "'repeated-list' builds at most {MAX_ITEMS} items, including the nested ones"
+            ))
+        })?;
     Ok(RuntimeValue::List(vec![value; count]))
 }
 
@@ -510,9 +526,10 @@ fn matching_items(
     ctx: &EvalContext,
 ) -> Result<Vec<RuntimeValue>> {
     let Some((_, cond)) = args.first() else {
-        return Err(MelocDiagnostic::invalid_module(format!(
-            "{name} requires an it-expression"
-        )));
+        return Err(MelocDiagnostic::new(
+            ErrorCode::TypeMismatch,
+            format!("{name} requires an it-expression"),
+        ));
     };
     let mut result = Vec::new();
     for item in items {
@@ -546,10 +563,13 @@ fn check_item(items: &[RuntimeValue], value: &RuntimeValue, action: &str) -> Res
     let mut candidate = items.to_vec();
     candidate.push(value.clone());
     if Type::of_value(&RuntimeValue::List(candidate)).is_none() {
-        return Err(MelocDiagnostic::type_mismatch(format!(
-            "cannot {action} item: {} does not match the item type",
-            crate::validation::runtime_type_name(value)
-        )));
+        return Err(MelocDiagnostic::new(
+            ErrorCode::TypeMismatch,
+            format!(
+                "cannot {action} item: {} does not match the item type",
+                crate::validation::runtime_type_name(value)
+            ),
+        ));
     }
     Ok(())
 }
@@ -608,11 +628,66 @@ const MAX_ITEMS: usize = 1_000_000;
 /// about 300 000 decimal ones.
 const MAX_BITS: u64 = 1_000_000;
 
+fn limit_exceeded(limit: &str) -> MelocDiagnostic {
+    MelocDiagnostic::new(
+        ErrorCode::ValueLimitExceeded,
+        format!("the limits of this interpreter do not allow it: {limit}"),
+    )
+}
+
+fn too_many_digits() -> MelocDiagnostic {
+    limit_exceeded("a result has at most about 300 000 decimal digits")
+}
+
+fn check_whole(input: &str, value: &BigRational) -> Result<()> {
+    if value.is_integer() {
+        return Ok(());
+    }
+    Err(MelocDiagnostic::new(
+        ErrorCode::ValueNotWhole,
+        format!(
+            "input '{input}' must be a whole number, found {}",
+            RuntimeValue::Number(value.clone()).to_text()
+        ),
+    ))
+}
+
+fn check_at_least_one(input: &str, value: &BigRational) -> Result<()> {
+    check_whole(input, value)?;
+    if *value >= rat(1) {
+        return Ok(());
+    }
+    Err(MelocDiagnostic::new(
+        ErrorCode::ValueOutOfRange,
+        format!(
+            "input '{input}' must be greater than or equal to 1, found {}",
+            RuntimeValue::Number(value.clone()).to_text()
+        ),
+    ))
+}
+
+/// Turns a 1-based position into an index of `items`.
+fn position(items: &[RuntimeValue], value: &RuntimeValue) -> Result<usize> {
+    let value = as_number(value)?;
+    check_whole("index", &value)?;
+    num_traits::ToPrimitive::to_usize(&value)
+        .filter(|position| (1..=items.len()).contains(position))
+        .map(|position| position - 1)
+        .ok_or_else(|| {
+            MelocDiagnostic::new(
+                ErrorCode::ValuePositionNotFound,
+                format!(
+                    "the list has no position {}: it has {} item(s)",
+                    RuntimeValue::Number(value.clone()).to_text(),
+                    items.len()
+                ),
+            )
+        })
+}
+
 fn check_digits(bits: u64) -> Result<()> {
     if bits > MAX_BITS {
-        return Err(MelocDiagnostic::type_mismatch(
-            "the result has too many digits for this interpreter",
-        ));
+        return Err(too_many_digits());
     }
     Ok(())
 }
@@ -628,7 +703,8 @@ fn size(value: &RuntimeValue) -> usize {
 
 fn join_items(items: &[RuntimeValue], separator: &str) -> Result<String> {
     let parts = items.iter().map(|item| match item {
-        RuntimeValue::None => Err(MelocDiagnostic::type_mismatch(
+        RuntimeValue::None => Err(MelocDiagnostic::new(
+            ErrorCode::TypeMismatch,
             "a none item cannot be converted into text",
         )),
         RuntimeValue::List(items) => join_items(items, ""),
@@ -640,7 +716,10 @@ fn join_items(items: &[RuntimeValue], separator: &str) -> Result<String> {
 fn as_number(v: &RuntimeValue) -> Result<BigRational> {
     match v {
         RuntimeValue::Number(n) => Ok(n.clone()),
-        _ => Err(MelocDiagnostic::invalid_module("expected a number")),
+        _ => Err(MelocDiagnostic::new(
+            ErrorCode::TypeMismatch,
+            "expected a number",
+        )),
     }
 }
 
@@ -682,21 +761,20 @@ pub(crate) fn characters(text: &str) -> impl Iterator<Item = &str> {
 
 fn replacement_count(value: &RuntimeValue) -> Result<usize> {
     let value = as_number(value)?;
-    if !value.is_integer() || value < rat(1) {
-        return Err(MelocDiagnostic::type_mismatch(
-            "replacement count must be a whole number greater than or equal to 1",
-        ));
-    }
-    num_traits::ToPrimitive::to_usize(&value)
-        .ok_or_else(|| MelocDiagnostic::type_mismatch("replacement count out of range"))
+    check_at_least_one("count", &value)?;
+    // a count that does not fit is greater than any amount of matches
+    Ok(num_traits::ToPrimitive::to_usize(&value).unwrap_or(usize::MAX))
 }
 
 fn as_text(v: &RuntimeValue) -> Result<String> {
     match v {
         RuntimeValue::Text(s) => Ok(s.clone()),
-        _ => Err(MelocDiagnostic::type_mismatch(format!(
-            "expected a text, found {}",
-            crate::validation::runtime_type_name(v)
-        ))),
+        _ => Err(MelocDiagnostic::new(
+            ErrorCode::TypeMismatch,
+            format!(
+                "expected a text, found {}",
+                crate::validation::runtime_type_name(v)
+            ),
+        )),
     }
 }

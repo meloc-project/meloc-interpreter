@@ -86,7 +86,7 @@ fn rejects_invalid_module_and_bad_input() {
         .output()
         .unwrap();
     assert!(!out.status.success());
-    assert!(stderr(&out).contains("error:"));
+    assert!(stderr(&out).contains("error["));
     let _ = fs::remove_dir_all(path.parent().unwrap());
 
     let path = temp_meloc("bad-input", HELLO);
@@ -97,7 +97,7 @@ fn rejects_invalid_module_and_bad_input() {
         .output()
         .unwrap();
     assert!(!out.status.success());
-    assert!(stderr(&out).contains("Type mismatch"));
+    assert!(stderr(&out).contains("error[input/type-mismatch]"));
     let _ = fs::remove_dir_all(path.parent().unwrap());
 }
 
@@ -111,7 +111,7 @@ fn rejects_files_named_differently_from_the_module() {
         .output()
         .unwrap();
     assert!(!out.status.success());
-    assert!(stderr(&out).contains("must be named 'hello.meloc'"));
+    assert!(stderr(&out).contains("error[format/file-name-mismatch]"));
     let _ = fs::remove_dir_all(path.parent().unwrap());
 }
 
@@ -125,7 +125,7 @@ fn rejects_other_file_extensions() {
         .output()
         .unwrap();
     assert!(!out.status.success());
-    assert!(stderr(&out).contains("must be named 'hello.meloc'"));
+    assert!(stderr(&out).contains("error[format/file-name-mismatch]"));
     let _ = fs::remove_dir_all(path.parent().unwrap());
 }
 
@@ -138,7 +138,7 @@ fn rejects_repeated_inputs() {
         .output()
         .unwrap();
     assert!(!out.status.success());
-    assert!(stderr(&out).contains("input 'a' was provided more than once"));
+    assert!(stderr(&out).contains("error[input/repeated]: input 'a': "));
     let _ = fs::remove_dir_all(path.parent().unwrap());
 }
 

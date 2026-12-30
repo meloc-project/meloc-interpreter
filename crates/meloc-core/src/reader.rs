@@ -1,29 +1,115 @@
 //! Reading Meloc documents from NestedText into the internal model.
 
-use crate::error::{MelocDiagnostic, Result};
+use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use crate::model::{
     Derived, Input, Module, Output, Select, Static, StaticAccess, Structure, StructureProperty,
 };
 use crate::rules::Rules;
+use crate::validation::{item_place, validate_safe_name};
 use nested_text::{Top, Value, loads};
 
-fn invalid(message: impl Into<String>) -> MelocDiagnostic {
-    MelocDiagnostic::invalid_module(message.into())
+fn invalid(code: ErrorCode, message: impl Into<String>) -> MelocDiagnostic {
+    MelocDiagnostic::new(code, message)
 }
 
 fn as_text(value: &Value, field: &str) -> Result<String> {
-    value
-        .as_str()
-        .map(str::to_owned)
-        .ok_or_else(|| invalid(format!("field '{field}' must be a text value")))
+    let text = value.as_str().ok_or_else(|| {
+        invalid(
+            ErrorCode::FieldWrongShape,
+            format!("field '{field}' must be a text value"),
+        )
+    })?;
+    if text.is_empty() {
+        return Err(invalid(
+            ErrorCode::FieldEmpty,
+            format!("field '{field}' must not be empty"),
+        ));
+    }
+    Ok(text.to_owned())
 }
 
 fn as_items<'a>(value: &'a Value, field: &str) -> Result<&'a [Value]> {
     match value.as_list() {
-        Some([]) => Err(invalid(format!("field '{field}' must not be empty"))),
+        Some([]) => Err(invalid(
+            ErrorCode::FieldEmpty,
+            format!("field '{field}' must not be empty"),
+        )),
         Some(items) => Ok(items),
-        None => Err(invalid(format!("field '{field}' must be a list"))),
+        // a field without a value is read as an empty text
+        None if value.as_str() == Some("") => Err(invalid(
+            ErrorCode::FieldEmpty,
+            format!("field '{field}' must not be empty"),
+        )),
+        None => Err(invalid(
+            ErrorCode::FieldWrongShape,
+            format!("field '{field}' must be a list"),
+        )),
     }
+}
+
+fn as_pairs<'a>(value: &'a Value, field: &str) -> Result<&'a [(String, Value)]> {
+    match value.as_dict() {
+        Some([]) => Err(invalid(
+            ErrorCode::FieldEmpty,
+            format!("field '{field}' must not be empty"),
+        )),
+        Some(pairs) => Ok(pairs),
+        None if value.as_str() == Some("") => Err(invalid(
+            ErrorCode::FieldEmpty,
+            format!("field '{field}' must not be empty"),
+        )),
+        None => Err(invalid(
+            ErrorCode::FieldWrongShape,
+            format!("field '{field}' must be a dictionary"),
+        )),
+    }
+}
+
+/// Reads a list of dictionaries, saying which one has an error: by its name, or
+/// by its position when it has no valid one.
+fn parse_items<T>(
+    value: &Value,
+    field: &str,
+    kind: &str,
+    parse: impl Fn(&[(String, Value)]) -> Result<T>,
+) -> Result<Vec<T>> {
+    as_items(value, field)?
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let Some(pairs) = item.as_dict() else {
+                return Err(
+                    invalid(ErrorCode::FieldWrongShape, "each item must be a dictionary")
+                        .within(&item_place(field, index)),
+                );
+            };
+            parse(pairs).map_err(|err| {
+                let name = pairs
+                    .iter()
+                    .find(|(key, _)| key == "name")
+                    .and_then(|(_, name)| name.as_str())
+                    .filter(|name| validate_safe_name(name, kind).is_ok());
+                err.within(&match name {
+                    Some(name) => format!("{kind} '{name}'"),
+                    None => item_place(field, index),
+                })
+            })
+        })
+        .collect()
+}
+
+fn missing(field: &str) -> MelocDiagnostic {
+    invalid(
+        ErrorCode::FieldMissing,
+        format!("missing required field '{field}'"),
+    )
+}
+
+fn unknown(field: &str) -> MelocDiagnostic {
+    invalid(
+        ErrorCode::FieldUnknown,
+        format!("unexpected field '{field}'"),
+    )
 }
 
 fn required_text(pairs: &[(String, Value)], key: &str) -> Result<String> {
@@ -31,28 +117,26 @@ fn required_text(pairs: &[(String, Value)], key: &str) -> Result<String> {
         .iter()
         .find(|(k, _)| k == key)
         .map(|(_, v)| v)
-        .ok_or_else(|| invalid(format!("missing required field '{key}'")))
+        .ok_or_else(|| missing(key))
         .and_then(|v| as_text(v, key))
 }
 
-fn parse_access(value: &Value, context: &str) -> Result<StaticAccess> {
-    match as_text(value, &format!("{context}.access"))?.as_str() {
+fn parse_access(value: &Value) -> Result<StaticAccess> {
+    match as_text(value, "access")?.as_str() {
         "open" => Ok(StaticAccess::Open),
         "private" => Ok(StaticAccess::Private),
-        other => Err(invalid(format!(
-            "invalid {context} access '{other}': expected 'open' or 'private'"
-        ))),
+        other => Err(invalid(
+            ErrorCode::FieldInvalidOption,
+            format!("invalid access '{other}': expected 'open' or 'private'"),
+        )),
     }
 }
 
 /// Reads the fields of a `rules` block without interpreting them.
-fn parse_rule_fields(value: &Value, field: &str) -> Result<Vec<(String, String)>> {
-    value
-        .as_dict()
-        .filter(|pairs| !pairs.is_empty())
-        .ok_or_else(|| invalid(format!("field '{field}' must be a non-empty dictionary")))?
+fn parse_rule_fields(value: &Value) -> Result<Vec<(String, String)>> {
+    as_pairs(value, "rules")?
         .iter()
-        .map(|(name, value)| Ok((name.clone(), as_text(value, &format!("{field}.{name}"))?)))
+        .map(|(name, value)| Ok((name.clone(), as_text(value, name)?)))
         .collect()
 }
 
@@ -63,25 +147,25 @@ fn parse_input(pairs: &[(String, Value)]) -> Result<Input> {
 
     for (key, value) in pairs {
         match key.as_str() {
-            "name" => name = Some(as_text(value, "input.name")?),
-            "type" => type_expr = Some(as_text(value, "input.type")?),
-            "rules" => rules = parse_rule_fields(value, "input.rules")?,
+            "name" => name = Some(as_text(value, "name")?),
+            "type" => type_expr = Some(as_text(value, "type")?),
+            "rules" => rules = parse_rule_fields(value)?,
             "default-value" => {
                 return Err(invalid(
+                    ErrorCode::FieldUnknown,
                     "'default-value' does not exist: an omitted optional input is none; \
                      use a formula such as 'if input = some then input else ...'",
                 ));
             }
-            other => return Err(invalid(format!("unexpected field '{other}' in input"))),
+            other => return Err(unknown(other)),
         }
     }
 
-    let name = name.ok_or_else(|| invalid("missing required field 'input.name'"))?;
-    let type_expr = type_expr.ok_or_else(|| invalid("missing required field 'input.type'"))?;
-    let place = format!("input '{name}'");
+    let name = name.ok_or_else(|| missing("name"))?;
+    let type_expr = type_expr.ok_or_else(|| missing("type"))?;
     Ok(Input {
         name,
-        rules: Rules::parse(&place, &type_expr, &rules)?,
+        rules: Rules::parse(&type_expr, &rules)?,
         type_expr,
     })
 }
@@ -95,24 +179,23 @@ fn parse_static(pairs: &[(String, Value)]) -> Result<Static> {
 
     for (key, value) in pairs {
         match key.as_str() {
-            "name" => name = Some(as_text(value, "static.name")?),
-            "type" => type_expr = Some(as_text(value, "static.type")?),
-            "rules" => rules = parse_rule_fields(value, "static.rules")?,
-            "access" => access = parse_access(value, "static")?,
-            "value" => value_str = Some(as_text(value, "static.value")?),
-            other => return Err(invalid(format!("unexpected field '{other}' in static"))),
+            "name" => name = Some(as_text(value, "name")?),
+            "type" => type_expr = Some(as_text(value, "type")?),
+            "rules" => rules = parse_rule_fields(value)?,
+            "access" => access = parse_access(value)?,
+            "value" => value_str = Some(as_text(value, "value")?),
+            other => return Err(unknown(other)),
         }
     }
 
-    let name = name.ok_or_else(|| invalid("missing required field 'static.name'"))?;
-    let type_expr = type_expr.ok_or_else(|| invalid("missing required field 'static.type'"))?;
-    let place = format!("static '{name}'");
+    let name = name.ok_or_else(|| missing("name"))?;
+    let type_expr = type_expr.ok_or_else(|| missing("type"))?;
     Ok(Static {
         name,
-        rules: Rules::parse(&place, &type_expr, &rules)?,
+        rules: Rules::parse(&type_expr, &rules)?,
         type_expr,
         access,
-        value: value_str.ok_or_else(|| invalid("missing required field 'static.value'"))?,
+        value: value_str.ok_or_else(|| missing("value"))?,
     })
 }
 
@@ -123,18 +206,18 @@ fn parse_output(pairs: &[(String, Value)]) -> Result<Output> {
 
     for (key, value) in pairs {
         match key.as_str() {
-            "type" => type_expr = Some(as_text(value, "output.type")?),
-            "rules" => rules = parse_rule_fields(value, "output.rules")?,
-            "formula" => formula = Some(as_text(value, "output.formula")?),
-            other => return Err(invalid(format!("unexpected field '{other}' in output"))),
+            "type" => type_expr = Some(as_text(value, "type")?),
+            "rules" => rules = parse_rule_fields(value)?,
+            "formula" => formula = Some(as_text(value, "formula")?),
+            other => return Err(unknown(other)),
         }
     }
 
-    let type_expr = type_expr.ok_or_else(|| invalid("missing required field 'output.type'"))?;
+    let type_expr = type_expr.ok_or_else(|| missing("type"))?;
     Ok(Output {
-        rules: Rules::parse("output", &type_expr, &rules)?,
+        rules: Rules::parse(&type_expr, &rules)?,
         type_expr,
-        formula: formula.ok_or_else(|| invalid("missing required field 'output.formula'"))?,
+        formula: formula.ok_or_else(|| missing("formula"))?,
     })
 }
 
@@ -145,24 +228,20 @@ fn parse_structure_property(pairs: &[(String, Value)]) -> Result<StructureProper
 
     for (key, value) in pairs {
         match key.as_str() {
-            "name" => name = Some(as_text(value, "structure.property.name")?),
-            "type" => type_expr = Some(as_text(value, "structure.property.type")?),
-            "rules" => rules = parse_rule_fields(value, "structure.property.rules")?,
+            "name" => name = Some(as_text(value, "name")?),
+            "type" => type_expr = Some(as_text(value, "type")?),
+            "rules" => rules = parse_rule_fields(value)?,
             other => {
-                return Err(invalid(format!(
-                    "unexpected field '{other}' in structure property"
-                )));
+                return Err(unknown(other));
             }
         }
     }
 
-    let name = name.ok_or_else(|| invalid("missing required field 'structure.property.name'"))?;
-    let type_expr =
-        type_expr.ok_or_else(|| invalid("missing required field 'structure.property.type'"))?;
-    let place = format!("structure property '{name}'");
+    let name = name.ok_or_else(|| missing("name"))?;
+    let type_expr = type_expr.ok_or_else(|| missing("type"))?;
     Ok(StructureProperty {
         name,
-        rules: Rules::parse(&place, &type_expr, &rules)?,
+        rules: Rules::parse(&type_expr, &rules)?,
         type_expr,
     })
 }
@@ -173,25 +252,22 @@ fn parse_structure(pairs: &[(String, Value)]) -> Result<Structure> {
 
     for (key, value) in pairs {
         match key.as_str() {
-            "name" => name = Some(as_text(value, "structure.name")?),
+            "name" => name = Some(as_text(value, "name")?),
             "properties" => {
-                let items = as_items(value, "structure.properties")?;
-                let properties = properties.insert(Vec::new());
-                for item in items {
-                    let item_pairs = item
-                        .as_dict()
-                        .ok_or_else(|| invalid("each structure property must be a dictionary"))?;
-                    properties.push(parse_structure_property(item_pairs)?);
-                }
+                properties = Some(parse_items(
+                    value,
+                    "properties",
+                    "property",
+                    parse_structure_property,
+                )?);
             }
-            other => return Err(invalid(format!("unexpected field '{other}' in structure"))),
+            other => return Err(unknown(other)),
         }
     }
 
     Ok(Structure {
-        name: name.ok_or_else(|| invalid("missing required field 'structure.name'"))?,
-        properties: properties
-            .ok_or_else(|| invalid("missing required field 'structure.properties'"))?,
+        name: name.ok_or_else(|| missing("name"))?,
+        properties: properties.ok_or_else(|| missing("properties"))?,
     })
 }
 
@@ -201,23 +277,23 @@ fn parse_select(pairs: &[(String, Value)]) -> Result<Select> {
 
     for (key, value) in pairs {
         match key.as_str() {
-            "name" => name = Some(as_text(value, "select.name")?),
+            "name" => name = Some(as_text(value, "name")?),
             "options" => {
-                let items = as_items(value, "select.options")?;
+                let items = as_items(value, "options")?;
                 options = Some(
                     items
                         .iter()
-                        .map(|item| as_text(item, "select.options"))
+                        .map(|item| as_text(item, "options"))
                         .collect::<Result<_>>()?,
                 );
             }
-            other => return Err(invalid(format!("unexpected field '{other}' in select"))),
+            other => return Err(unknown(other)),
         }
     }
 
     Ok(Select {
-        name: name.ok_or_else(|| invalid("missing required field 'select.name'"))?,
-        options: options.ok_or_else(|| invalid("missing required field 'select.options'"))?,
+        name: name.ok_or_else(|| missing("name"))?,
+        options: options.ok_or_else(|| missing("options"))?,
     })
 }
 
@@ -230,36 +306,60 @@ fn parse_derived(pairs: &[(String, Value)]) -> Result<Derived> {
 
     for (key, value) in pairs {
         match key.as_str() {
-            "name" => name = Some(as_text(value, "derived.name")?),
-            "type" => type_expr = Some(as_text(value, "derived.type")?),
-            "rules" => rules = parse_rule_fields(value, "derived.rules")?,
-            "access" => access = parse_access(value, "derived")?,
-            "formula" => formula = Some(as_text(value, "derived.formula")?),
-            other => return Err(invalid(format!("unexpected field '{other}' in derived"))),
+            "name" => name = Some(as_text(value, "name")?),
+            "type" => type_expr = Some(as_text(value, "type")?),
+            "rules" => rules = parse_rule_fields(value)?,
+            "access" => access = parse_access(value)?,
+            "formula" => formula = Some(as_text(value, "formula")?),
+            other => return Err(unknown(other)),
         }
     }
 
-    let name = name.ok_or_else(|| invalid("missing required field 'derived.name'"))?;
-    let type_expr = type_expr.ok_or_else(|| invalid("missing required field 'derived.type'"))?;
-    let place = format!("derived '{name}'");
+    let name = name.ok_or_else(|| missing("name"))?;
+    let type_expr = type_expr.ok_or_else(|| missing("type"))?;
     Ok(Derived {
         name,
-        rules: Rules::parse(&place, &type_expr, &rules)?,
+        rules: Rules::parse(&type_expr, &rules)?,
         type_expr,
         access,
-        formula: formula.ok_or_else(|| invalid("missing required field 'derived.formula'"))?,
+        formula: formula.ok_or_else(|| missing("formula"))?,
     })
 }
 
+/// Reads a module from the bytes of its document.
+pub fn parse_module_bytes(source: &[u8]) -> Result<Module> {
+    let source = std::str::from_utf8(source).map_err(|_| {
+        invalid(
+            ErrorCode::FormatInvalidEncoding,
+            "the document is not encoded in UTF-8",
+        )
+        .in_module()
+    })?;
+    parse_module(source)
+}
+
 pub fn parse_module(source: &str) -> Result<Module> {
+    read_module(source).map_err(MelocDiagnostic::in_module)
+}
+
+fn read_module(source: &str) -> Result<Module> {
     let top = loads(source, Top::Dict).map_err(MelocDiagnostic::from)?;
-    let value = top.ok_or_else(|| invalid("expected a top-level dictionary"))?;
-    let pairs = value
-        .as_dict()
-        .ok_or_else(|| invalid("expected a top-level dictionary"))?;
+    let value = top.ok_or_else(|| {
+        invalid(
+            ErrorCode::FormatNotADictionary,
+            "the document must be a dictionary",
+        )
+    })?;
+    let pairs = value.as_dict().ok_or_else(|| {
+        invalid(
+            ErrorCode::FormatNotADictionary,
+            "the document must be a dictionary",
+        )
+    })?;
 
     if pairs.first().map(|(k, _)| k.as_str()) != Some("doctype") {
-        return Err(MelocDiagnostic::invalid_module(
+        return Err(invalid(
+            ErrorCode::FieldDoctypeNotFirst,
             "field 'doctype' must be the first field",
         ));
     }
@@ -280,59 +380,19 @@ pub fn parse_module(source: &str) -> Result<Module> {
             "doctype" | "name" => {}
             "display-name" => display_name = Some(as_text(value, "display-name")?),
             "version" => version = Some(as_text(value, "version")?),
-            "static" => {
-                let items = as_items(value, "static")?;
-                for item in items {
-                    let item_pairs = item
-                        .as_dict()
-                        .ok_or_else(|| invalid("each static property must be a dictionary"))?;
-                    statics.push(parse_static(item_pairs)?);
-                }
-            }
-            "inputs" => {
-                let items = as_items(value, "inputs")?;
-                for item in items {
-                    let item_pairs = item
-                        .as_dict()
-                        .ok_or_else(|| invalid("each input must be a dictionary"))?;
-                    inputs.push(parse_input(item_pairs)?);
-                }
-            }
+            "static" => statics = parse_items(value, "static", "static", parse_static)?,
+            "inputs" => inputs = parse_items(value, "inputs", "input", parse_input)?,
             "output" => {
-                let out_pairs = value
-                    .as_dict()
-                    .ok_or_else(|| invalid("field 'output' must be a dictionary"))?;
-                output = Some(parse_output(out_pairs)?);
+                let pairs = as_pairs(value, "output")?;
+                output = Some(parse_output(pairs).map_err(|err| err.within("output"))?);
             }
-            "selects" => {
-                let items = as_items(value, "selects")?;
-                for item in items {
-                    let item_pairs = item
-                        .as_dict()
-                        .ok_or_else(|| invalid("each select must be a dictionary"))?;
-                    selects.push(parse_select(item_pairs)?);
-                }
-            }
+            "selects" => selects = parse_items(value, "selects", "select", parse_select)?,
             "structures" => {
-                let items = as_items(value, "structures")?;
-                for item in items {
-                    let item_pairs = item
-                        .as_dict()
-                        .ok_or_else(|| invalid("each structure must be a dictionary"))?;
-                    structures.push(parse_structure(item_pairs)?);
-                }
+                structures = parse_items(value, "structures", "structure", parse_structure)?
             }
-            "derived" => {
-                let items = as_items(value, "derived")?;
-                for item in items {
-                    let item_pairs = item
-                        .as_dict()
-                        .ok_or_else(|| invalid("each derived property must be a dictionary"))?;
-                    derived.push(parse_derived(item_pairs)?);
-                }
-            }
+            "derived" => derived = parse_items(value, "derived", "derived", parse_derived)?,
             other => {
-                return Err(invalid(format!("unexpected field '{other}'")));
+                return Err(unknown(other));
             }
         }
     }

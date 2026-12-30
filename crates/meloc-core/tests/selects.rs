@@ -124,7 +124,11 @@ fn incorrect_uses_are_rejected() {
         ),
         ("text", "first.o", "unknown select property or function 'o'"),
         ("text", "current.as-text", "which may be none"),
-        ("list(player)", "list(player.x, color.x)", "multi-type list"),
+        (
+            "list(player)",
+            "list(player.x, color.x)",
+            "must have the same type, found [player], [color]",
+        ),
         ("player", "player.x()", "has no option"),
     ] {
         let err = run(type_expr, formula, None).unwrap_err().to_string();

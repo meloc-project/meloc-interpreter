@@ -1,6 +1,6 @@
 //! Execution of Meloc modules (MVP scope).
 
-use crate::error::{MelocDiagnostic, Result};
+use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
 use crate::model::{Module, StaticAccess, Structure};
@@ -21,6 +21,10 @@ pub fn execute_module(
     module: &Module,
     provided: &BTreeMap<String, String>,
 ) -> Result<ExecutionResult> {
+    execute(module, provided).map_err(MelocDiagnostic::in_module)
+}
+
+fn execute(module: &Module, provided: &BTreeMap<String, String>) -> Result<ExecutionResult> {
     let statics = validate_module_with_statics(module)?;
 
     let structures: BTreeMap<String, Structure> = module
@@ -43,14 +47,22 @@ pub fn execute_module(
         } else if is_optional_type(&input.type_expr) {
             resolved.insert(input.name.clone(), RuntimeValue::None);
         } else {
-            return Err(MelocDiagnostic::missing_input(input.name.clone()));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::InputMissing,
+                "it needs a value, but none was provided",
+            )
+            .within(&format!("input '{}'", input.name)));
         }
     }
 
     // reject unknown provided inputs
     for key in provided.keys() {
         if !module.inputs.iter().any(|i| i.name == *key) {
-            return Err(MelocDiagnostic::unknown_input(key.clone()));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::InputUnknown,
+                "the module does not declare it",
+            )
+            .within(&format!("input '{key}'")));
         }
     }
 
@@ -63,18 +75,21 @@ pub fn execute_module(
                 .with_selects(&module.selects);
         ctx.deriveds = deriveds.clone();
         let value = evaluate_formula(&derived.formula, &ctx)
-            .map_err(|err| err.during_execution(&format!("derived '{}'", derived.name)))?;
+            .map_err(|err| err.within(&format!("derived '{}'", derived.name)))?;
         if !crate::validation::value_matches_type(&value, &derived.type_expr) {
             if let Some(detail) = crate::validation::list_item_mismatch(&value, &derived.type_expr)
             {
-                return Err(MelocDiagnostic::type_mismatch(detail));
+                return Err(MelocDiagnostic::new(ErrorCode::TypeMismatch, detail));
             }
-            return Err(MelocDiagnostic::type_mismatch(format!(
-                "derived '{}' produces type [{}], but derived.type '{}' was expected",
-                derived.name,
-                crate::validation::runtime_type_name(&value),
-                derived.type_expr
-            )));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::TypeMismatch,
+                format!(
+                    "derived '{}' produces type [{}], but derived.type '{}' was expected",
+                    derived.name,
+                    crate::validation::runtime_type_name(&value),
+                    derived.type_expr
+                ),
+            ));
         }
         derived
             .rules
@@ -87,17 +102,19 @@ pub fn execute_module(
             EvalContext::with_statics(resolved.clone(), statics.clone(), structures.clone())
                 .with_selects(&module.selects);
         ctx.deriveds = deriveds.clone();
-        let value = evaluate_formula(&output.formula, &ctx)
-            .map_err(|err| err.during_execution("output"))?;
+        let value = evaluate_formula(&output.formula, &ctx).map_err(|err| err.within("output"))?;
         if !crate::validation::value_matches_type(&value, &output.type_expr) {
             if let Some(detail) = crate::validation::list_item_mismatch(&value, &output.type_expr) {
-                return Err(MelocDiagnostic::type_mismatch(detail));
+                return Err(MelocDiagnostic::new(ErrorCode::TypeMismatch, detail));
             }
-            return Err(MelocDiagnostic::type_mismatch(format!(
-                "output formula produces type [{}], but output.type '{}' was expected",
-                crate::validation::runtime_type_name(&value),
-                output.type_expr
-            )));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::TypeMismatch,
+                format!(
+                    "output formula produces type [{}], but output.type '{}' was expected",
+                    crate::validation::runtime_type_name(&value),
+                    output.type_expr
+                ),
+            ));
         }
         output.rules.check("output", &value)?;
         Some(value)
@@ -137,10 +154,13 @@ fn parse_input_value(
     structures: &BTreeMap<String, Structure>,
 ) -> Result<RuntimeValue> {
     let invalid = |err: MelocDiagnostic| {
-        MelocDiagnostic::invalid_input(format!(
-            "invalid value for type '{type_expr}': '{raw}' ({})",
-            err.message
-        ))
+        MelocDiagnostic::new(
+            ErrorCode::InputInvalidValue,
+            format!(
+                "value '{raw}' cannot be calculated: {} ({})",
+                err.message, err.code
+            ),
+        )
     };
     let mut env = TypeEnv::new(structures, &module.selects);
     for property in &module.statics {
@@ -148,9 +168,10 @@ fn parse_input_value(
     }
     let actual = formula_type(raw, &env).map_err(invalid)?;
     if !Type::parse(type_expr).accepts(&actual) {
-        return Err(MelocDiagnostic::type_mismatch(format!(
-            "value '{raw}' is type [{actual}], but '{type_expr}' was expected"
-        )));
+        return Err(MelocDiagnostic::new(
+            ErrorCode::InputTypeMismatch,
+            format!("value '{raw}' is type [{actual}], but '{type_expr}' was expected"),
+        ));
     }
     let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone(), structures.clone())
         .with_selects(&module.selects);

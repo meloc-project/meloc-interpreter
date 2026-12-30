@@ -10,7 +10,7 @@ pub mod rules;
 pub mod validation;
 pub mod value;
 
-pub use error::{DiagnosticKind, MelocDiagnostic, Result, Span};
+pub use error::{ErrorCode, MelocDiagnostic, Result, Span};
 pub use execution::{ExecutionResult, execute_module};
 pub use formula::{
     EvalContext, Evaluation, check_formula, evaluate_formula, evaluate_formula_with_explain,
@@ -19,7 +19,7 @@ pub use model::{
     Derived, Input, Module, Output, Select, Static, StaticAccess, Structure, StructureProperty,
 };
 pub use native::{NATIVES, NativeDef, NativeKind, render_native_help};
-pub use reader::parse_module;
+pub use reader::{parse_module, parse_module_bytes};
 pub use rules::Rules;
 pub use validation::{SPEC_VERSION, validate_module, validate_module_with_statics};
 pub use value::RuntimeValue;

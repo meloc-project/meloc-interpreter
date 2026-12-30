@@ -5,7 +5,7 @@
 
 use super::evaluator::selects_by_name;
 use super::parser::{BinOp, Expr, parse_formula};
-use crate::error::{MelocDiagnostic, Result};
+use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use crate::model::{Select, Structure};
 use crate::native::{CONSTRUCTOR, NATIVES, SELECT};
 use crate::value::RuntimeValue;
@@ -96,6 +96,25 @@ impl Type {
         }
     }
 
+    /// The error of a value of type `actual` where `self` is expected.
+    pub(crate) fn error_code(&self, actual: &Type) -> ErrorCode {
+        if *actual == Type::Some {
+            ErrorCode::TypeNotAValue
+        } else if self.accepts(&actual.without_optional()) {
+            ErrorCode::TypePossiblyNone
+        } else {
+            ErrorCode::TypeMismatch
+        }
+    }
+
+    fn without_optional(&self) -> Type {
+        match self {
+            Type::Optional(inner) => inner.without_optional(),
+            Type::List(item) => Type::List(Box::new(item.without_optional())),
+            other => other.clone(),
+        }
+    }
+
     /// The structure held by this type or by the items of its lists.
     fn structure_inside(&self, env: &TypeEnv) -> Option<&str> {
         match self {
@@ -156,6 +175,17 @@ fn unify_all(types: Vec<Type>) -> Option<Type> {
     types.try_fold(first, Type::unify)
 }
 
+/// The different types of `types`, for error messages.
+fn type_names(types: &[Type]) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for name in types.iter().map(|t| format!("[{t}]")) {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names.join(", ")
+}
+
 /// What a formula can see while being checked.
 #[derive(Clone)]
 pub(crate) struct TypeEnv<'a> {
@@ -186,12 +216,8 @@ pub(crate) fn formula_type(source: &str, env: &TypeEnv) -> Result<Type> {
     infer(&parse_formula(source)?, env)
 }
 
-fn invalid<T>(message: impl Into<String>) -> Result<T> {
-    Err(MelocDiagnostic::invalid_module(message))
-}
-
-fn mismatch<T>(message: impl Into<String>) -> Result<T> {
-    Err(MelocDiagnostic::type_mismatch(message))
+fn invalid<T>(code: ErrorCode, message: impl Into<String>) -> Result<T> {
+    Err(MelocDiagnostic::new(code, message))
 }
 
 fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
@@ -204,23 +230,31 @@ fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
             Ok(Type::Text)
         }
         Expr::Literal(value) => Ok(Type::of_value(value).expect("literals have a single type")),
-        Expr::Property(name) if name == "it" => env
-            .it
-            .clone()
-            .ok_or_else(|| MelocDiagnostic::invalid_module("'it' is not available here")),
+        Expr::Property(name) if name == "it" => env.it.clone().ok_or_else(|| {
+            MelocDiagnostic::new(ErrorCode::TypeItNotAvailable, "'it' is not available here")
+        }),
         Expr::Property(name) => {
             if let Some(select) = env.selects.get(name) {
-                return invalid(format!(
-                    "select '{name}' is not a value; use one of its options, such as '{name}.{}'",
-                    select.options[0]
-                ));
+                return invalid(
+                    ErrorCode::TypeNotAValue,
+                    format!(
+                        "select '{name}' is not a value; use one of its options, such as '{name}.{}'",
+                        select.options[0]
+                    ),
+                );
             }
             env.properties.get(name).cloned().ok_or_else(|| {
-                MelocDiagnostic::invalid_module(format!("unknown property '{name}'"))
+                MelocDiagnostic::new(
+                    ErrorCode::TypeUnknownProperty,
+                    format!("unknown property '{name}'"),
+                )
             })
         }
         Expr::PropertyAccess { base, name } => member(base, name, None, env),
-        Expr::MethodCall { mutate: true, .. } => invalid("mutation ('//') is not supported"),
+        Expr::MethodCall { mutate: true, .. } => invalid(
+            ErrorCode::SyntaxUnexpectedToken,
+            "mutation ('//') is not supported",
+        ),
         Expr::MethodCall {
             base, name, args, ..
         } => member(base, name, Some(args), env),
@@ -228,13 +262,22 @@ fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
             if items.is_empty() {
                 return Ok(Type::None);
             }
-            let types = items
+            let types: Vec<Type> = items
                 .iter()
                 .map(|item| infer(item, env))
                 .collect::<Result<_>>()?;
-            match unify_all(types) {
+            match unify_all(types.clone()) {
                 Some(item) => Ok(Type::List(Box::new(item))),
-                None => mismatch("list constructor cannot create a multi-type list"),
+                None if types.contains(&Type::Some) => {
+                    invalid(ErrorCode::TypeNotAValue, "'some' is not a concrete value")
+                }
+                None => invalid(
+                    ErrorCode::TypeMixedTypes,
+                    format!(
+                        "all the items of a list must have the same type, found {}",
+                        type_names(&types)
+                    ),
+                ),
             }
         }
         Expr::StructureConstructor { name, args } => constructor(name, args, env),
@@ -258,7 +301,7 @@ fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
                 format!("'then' and 'else' have different types: [{then_type}] and [{else_type}]");
             match then_type.unify(else_type) {
                 Some(t) => Ok(t),
-                None => mismatch(message),
+                None => invalid(ErrorCode::TypeMixedTypes, message),
             }
         }
         Expr::Binary { op, left, right } => {
@@ -294,9 +337,10 @@ fn expect(expected: &Type, expr: &Expr, place: &str, env: &TypeEnv) -> Result<()
         Type::Optional(inner) if expected.accepts(inner) => presence_hint(expr),
         _ => String::new(),
     };
-    mismatch(format!(
-        "{place} expects [{expected}], but found [{actual}]{hint}"
-    ))
+    invalid(
+        expected.error_code(&actual),
+        format!("{place} expects [{expected}], but found [{actual}]{hint}"),
+    )
 }
 
 /// The property checked by a condition written exactly as `property = some`.
@@ -336,23 +380,30 @@ fn member(base: &Expr, name: &str, args: Option<&Args>, env: &TypeEnv) -> Result
         if args.is_none() && def.options.iter().any(|option| option == name) {
             return Ok(Type::Named(select.clone()));
         }
-        return invalid(format!(
-            "select '{select}' has no option '{name}'; available options: {}",
-            def.options.join(", ")
-        ));
+        return invalid(
+            ErrorCode::TypeUnknownOption,
+            format!(
+                "select '{select}' has no option '{name}'; available options: {}",
+                def.options.join(", ")
+            ),
+        );
     }
     let base_type = infer(base, env)?;
     let (type_name, item) = match &base_type {
         Type::None | Type::Some => {
-            return invalid(format!(
-                "{base_type} has no attributes or functions: '{name}' is not available"
-            ));
+            return invalid(
+                ErrorCode::TypeUnknownMember,
+                format!("{base_type} has no attributes or functions: '{name}' is not available"),
+            );
         }
         Type::Optional(_) => {
-            return mismatch(format!(
-                "'{name}' is not available on [{base_type}], which may be none{}",
-                presence_hint(base)
-            ));
+            return invalid(
+                ErrorCode::TypePossiblyNone,
+                format!(
+                    "'{name}' is not available on [{base_type}], which may be none{}",
+                    presence_hint(base)
+                ),
+            );
         }
         Type::Named(name) if env.selects.contains_key(name) => (SELECT, None),
         Type::Named(structure) => return structure_property(structure, name, args, env),
@@ -364,23 +415,30 @@ fn member(base: &Expr, name: &str, args: Option<&Args>, env: &TypeEnv) -> Result
     let what = format!("{type_name}.{name}");
     if let Some(item) = &item {
         if name == "sum" && *item != Type::Number {
-            return mismatch(format!(
-                "{what} requires a list of numbers, found [{base_type}]"
-            ));
+            return invalid(
+                ErrorCode::TypeMismatch,
+                format!("{what} requires a list of numbers, found [{base_type}]"),
+            );
         }
         if matches!(name, "as-text" | "join-as-text") && item.has_optional() {
-            return mismatch(format!(
-                "{what} cannot convert [{base_type}], whose items may be none; remove them first with 'filter(it = some)'"
-            ));
+            return invalid(
+                ErrorCode::TypePossiblyNone,
+                format!(
+                    "{what} cannot convert [{base_type}], whose items may be none; remove them first with 'filter(it = some)'"
+                ),
+            );
         }
     }
     if let Some(item) = &item
         && matches!(name, "as-text" | "join-as-text")
         && let Some(structure) = item.structure_inside(env)
     {
-        return mismatch(format!(
-            "{what} cannot convert [{base_type}]: structure '{structure}' has no 'as-text'"
-        ));
+        return invalid(
+            ErrorCode::TypeNoTextForm,
+            format!(
+                "{what} cannot convert [{base_type}]: structure '{structure}' has no 'as-text'"
+            ),
+        );
     }
     native_call(type_name, name, &what, item, args, env)
 }
@@ -398,13 +456,26 @@ fn native_call(
         .iter()
         .find(|d| d.type_name == type_name && d.name == name)
     else {
-        return invalid(format!("unknown {type_name} property or function '{name}'"));
+        return invalid(
+            ErrorCode::TypeUnknownMember,
+            format!("unknown {type_name} property or function '{name}'"),
+        );
     };
     let (head, result) = def.signature.split_once(" → ").expect("signature result");
     let params = head.split_once('(').map(|(_, p)| &p[..p.len() - 1]);
     let args = match (params, args) {
-        (Some(_), None) => return invalid(format!("{what} requires its inputs in parentheses")),
-        (None, Some(_)) => return invalid(format!("{what} does not accept parentheses")),
+        (Some(_), None) => {
+            return invalid(
+                ErrorCode::TypeMissingParentheses,
+                format!("{what} requires its inputs in parentheses"),
+            );
+        }
+        (None, Some(_)) => {
+            return invalid(
+                ErrorCode::TypeUnexpectedParentheses,
+                format!("{what} does not accept parentheses"),
+            );
+        }
         (_, args) => args.unwrap_or(&[]),
     };
 
@@ -426,12 +497,19 @@ fn native_call(
         for ((_, type_expr), arg) in params.iter().zip(&bound) {
             if let ("T", Some(arg)) = (*type_expr, arg) {
                 let arg_type = infer(arg, env)?;
+                let previous = item.clone();
                 item = match item {
-                    Some(t) => t.unify(arg_type),
-                    None => (arg_type != Type::Some).then_some(arg_type),
+                    Some(t) => t.unify(arg_type.clone()),
+                    None => (arg_type != Type::Some).then_some(arg_type.clone()),
                 };
                 if item.is_none() {
-                    return mismatch(format!("{what} received items of different types"));
+                    return invalid(
+                        ErrorCode::TypeMixedTypes,
+                        format!(
+                            "{what} received items of different types: {}",
+                            type_names(&previous.into_iter().chain([arg_type]).collect::<Vec<_>>())
+                        ),
+                    );
                 }
             }
         }
@@ -443,7 +521,12 @@ fn native_call(
         match arg {
             Some(arg) => expect(&expected, arg, &format!("{what}: input '{param}'"), env)?,
             None if type_expr.ends_with('?') => {}
-            None => return invalid(format!("{what}: missing input '{param}'")),
+            None => {
+                return invalid(
+                    ErrorCode::TypeMissingInput,
+                    format!("{what}: missing input '{param}'"),
+                );
+            }
         }
     }
     Ok(Type::parse_generic(result, &item))
@@ -459,13 +542,16 @@ fn it_call(
     env: &TypeEnv,
 ) -> Result<Type> {
     let [(None, body)] = args else {
-        return invalid(format!("{what} requires exactly one it expression"));
+        return invalid(
+            ErrorCode::TypeMissingInput,
+            format!("{what} requires exactly one it expression"),
+        );
     };
     let mut it_env = env.clone();
     it_env.it = Some(item.clone());
     if name == "transform" {
         return match infer(body, &it_env)? {
-            Type::Some => invalid("'some' is not a concrete value"),
+            Type::Some => invalid(ErrorCode::TypeNotAValue, "'some' is not a concrete value"),
             body_type => Ok(Type::List(Box::new(body_type))),
         };
     }
@@ -484,24 +570,41 @@ fn structure_property(
     env: &TypeEnv,
 ) -> Result<Type> {
     let Some(def) = env.structures.get(structure) else {
-        return invalid(format!("unknown structure '{structure}'"));
+        return invalid(
+            ErrorCode::TypeUnknownConstructor,
+            format!("unknown structure '{structure}'"),
+        );
     };
     if args.is_some() {
-        return invalid(format!("'{structure}.{name}' does not accept parentheses"));
+        return invalid(
+            ErrorCode::TypeUnexpectedParentheses,
+            format!("'{structure}.{name}' does not accept parentheses"),
+        );
     }
     if let Some(property) = def.properties.iter().find(|p| p.name == name) {
         return Ok(Type::parse(&property.type_expr));
     }
     if name == "values" {
-        let types = def.properties.iter().map(|p| Type::parse(&p.type_expr));
-        return match unify_all(types.collect()) {
+        let types: Vec<Type> = def
+            .properties
+            .iter()
+            .map(|p| Type::parse(&p.type_expr))
+            .collect();
+        return match unify_all(types.clone()) {
             Some(item) => Ok(Type::List(Box::new(item))),
-            None => mismatch(format!(
-                "'{structure}.values' requires all properties to have the same type"
-            )),
+            None => invalid(
+                ErrorCode::TypeMixedTypes,
+                format!(
+                    "'{structure}.values' requires all properties to have the same type, found {}",
+                    type_names(&types)
+                ),
+            ),
         };
     }
-    invalid(format!("structure '{structure}' has no property '{name}'"))
+    invalid(
+        ErrorCode::TypeUnknownMember,
+        format!("structure '{structure}' has no property '{name}'"),
+    )
 }
 
 fn constructor(name: &str, args: &Args, env: &TypeEnv) -> Result<Type> {
@@ -512,7 +615,10 @@ fn constructor(name: &str, args: &Args, env: &TypeEnv) -> Result<Type> {
         return native_call(CONSTRUCTOR, name, name, None, Some(args), env);
     }
     let Some(structure) = env.structures.get(name) else {
-        return invalid(format!("unknown structure '{name}'"));
+        return invalid(
+            ErrorCode::TypeUnknownConstructor,
+            format!("unknown structure '{name}'"),
+        );
     };
     let names: Vec<&str> = structure
         .properties
@@ -526,7 +632,7 @@ fn constructor(name: &str, args: &Args, env: &TypeEnv) -> Result<Type> {
         match arg {
             Some(arg) => expect(&expected, arg, &place, env)?,
             None if expected.accepts(&Type::None) => {}
-            None => return invalid(format!("{place} is missing")),
+            None => return invalid(ErrorCode::TypeMissingInput, format!("{place} is missing")),
         }
     }
     Ok(Type::Named(name.to_string()))
@@ -545,19 +651,33 @@ pub(crate) fn bind<'a>(
             None => position,
             Some(name) => match params.iter().position(|p| p == name) {
                 Some(index) => index,
-                None => return invalid(format!("{what} has no input '{name}'")),
+                None => {
+                    return invalid(
+                        ErrorCode::TypeUnknownInput,
+                        format!(
+                            "{what} has no input '{name}'; available inputs: {}",
+                            params.join(", ")
+                        ),
+                    );
+                }
             },
         };
         match bound.get_mut(index) {
             None => {
-                return invalid(format!(
-                    "{what} accepts {} input(s), got {}",
-                    params.len(),
-                    args.len()
-                ));
+                return invalid(
+                    ErrorCode::TypeTooManyInputs,
+                    format!(
+                        "{what} accepts {} input(s), got {}",
+                        params.len(),
+                        args.len()
+                    ),
+                );
             }
             Some(Some(_)) => {
-                return invalid(format!("{what}: input '{}' is repeated", params[index]));
+                return invalid(
+                    ErrorCode::TypeRepeatedInput,
+                    format!("{what}: input '{}' is repeated", params[index]),
+                );
             }
             Some(slot) => *slot = Some(value),
         }

@@ -1,6 +1,6 @@
 //! Validation for Meloc modules (MVP scope).
 
-use crate::error::{MelocDiagnostic, Result};
+use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use crate::formula::order::{calculation_order, dependency_order};
 use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
@@ -28,10 +28,13 @@ pub(crate) fn check_formula_type(
     env: &TypeEnv,
 ) -> Result<()> {
     let actual = formula_type(source, env).map_err(|err| err.within(place))?;
-    if !Type::parse(type_expr).accepts(&actual) {
-        return Err(MelocDiagnostic::type_mismatch(format!(
-            "{place}: {field} '{source}' is type [{actual}], but '{type_expr}' was expected"
-        )));
+    let expected = Type::parse(type_expr);
+    if !expected.accepts(&actual) {
+        return Err(MelocDiagnostic::new(
+            expected.error_code(&actual),
+            format!("{field} '{source}' is type [{actual}], but '{type_expr}' was expected"),
+        )
+        .within(place));
     }
     Ok(())
 }
@@ -63,13 +66,17 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
         let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone(), structures.clone())
             .with_selects(&module.selects);
         let value = evaluate_formula(&property.value, &ctx)
-            .map_err(|err| err.during_execution(&format!("static '{}'", property.name)))?;
+            .map_err(|err| err.within(&format!("static '{}'", property.name)))?;
         if !value_matches_type(&value, &property.type_expr) {
             let actual = runtime_type_name(&value);
-            return Err(MelocDiagnostic::type_mismatch(format!(
-                "static '{}': value '{}' is type [{actual}], but '{}' was expected",
-                property.name, property.value, property.type_expr
-            )));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::TypeMismatch,
+                format!(
+                    "value '{}' is type [{actual}], but '{}' was expected",
+                    property.value, property.type_expr
+                ),
+            )
+            .within(&format!("static '{}'", property.name)));
         }
         property
             .rules
@@ -96,21 +103,29 @@ pub fn validate_module(module: &Module) -> Result<()> {
 }
 
 pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
+    validate(module).map_err(MelocDiagnostic::in_module)
+}
+
+fn validate(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
     validate_doctype(&module.doctype)?;
     validate_safe_name(&module.name, "module name")?;
     if let Some(display_name) = &module.display_name
         && display_name.trim().is_empty()
     {
-        return Err(MelocDiagnostic::invalid_module(
+        return Err(MelocDiagnostic::new(
+            ErrorCode::FieldEmpty,
             "display-name must not be empty",
         ));
     }
     if let Some(version) = &module.version
         && !is_semver(version)
     {
-        return Err(MelocDiagnostic::invalid_module(format!(
-            "invalid version '{version}': expected a complete semantic version, such as '1.0.0'"
-        )));
+        return Err(MelocDiagnostic::new(
+            ErrorCode::VersionInvalidVersion,
+            format!(
+                "invalid version '{version}': expected a complete semantic version, such as '1.0.0'"
+            ),
+        ));
     }
 
     // Structure names are collected first so property type expressions can
@@ -122,12 +137,14 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
         .cloned()
         .map(|s| (s.name.clone(), s))
         .collect();
-    for structure in &module.structures {
+    for (position, structure) in module.structures.iter().enumerate() {
+        let place = item_place("structures", position);
         if !structure_names.insert(structure.name.clone()) {
-            return Err(MelocDiagnostic::invalid_module(format!(
-                "duplicate structure name '{}'",
-                structure.name
-            )));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::NameDuplicate,
+                format!("duplicate structure name '{}'", structure.name),
+            )
+            .within(&place));
         }
     }
 
@@ -136,54 +153,67 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
     // Selects share their scope with the properties: `player.x`.
     let mut property_names = std::collections::BTreeSet::new();
     let mut type_names = structure_names.clone();
-    for select in &module.selects {
-        validate_safe_name(&select.name, "select name")?;
+    for (position, select) in module.selects.iter().enumerate() {
+        let place = item_place("selects", position);
+        validate_safe_name(&select.name, "select name").map_err(|err| err.within(&place))?;
         if TYPE_KEYWORDS.contains(&select.name.as_str()) {
-            return Err(MelocDiagnostic::invalid_module(format!(
-                "select name '{}' is reserved",
-                select.name
-            )));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::NameReserved,
+                format!("select name '{}' is reserved", select.name),
+            )
+            .within(&place));
         }
         if !type_names.insert(select.name.clone()) {
-            return Err(MelocDiagnostic::invalid_module(format!(
-                "select name '{}' is already used",
-                select.name
-            )));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::NameDuplicate,
+                format!("select name '{}' is already used", select.name),
+            )
+            .within(&place));
         }
         property_names.insert(select.name.clone());
         if select.options.is_empty() {
-            return Err(MelocDiagnostic::invalid_module(format!(
-                "select '{}' must have at least one option",
-                select.name
-            )));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::FieldEmpty,
+                format!("field 'options' must not be empty"),
+            )
+            .within(&format!("select '{}'", select.name)));
         }
         let mut options = std::collections::BTreeSet::new();
-        for option in &select.options {
-            validate_safe_name(option, "select option")?;
+        for (position, option) in select.options.iter().enumerate() {
+            let place = format!(
+                "select '{}': {}",
+                select.name,
+                item_place("options", position)
+            );
+            validate_safe_name(option, "select option").map_err(|err| err.within(&place))?;
             if !options.insert(option) {
-                return Err(MelocDiagnostic::invalid_module(format!(
-                    "duplicate option '{option}' in select '{}'",
-                    select.name
-                )));
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::NameDuplicate,
+                    format!("duplicate option '{option}'"),
+                )
+                .within(&place));
             }
         }
     }
 
-    for property in &module.statics {
-        validate_safe_name(&property.name, "static name")?;
+    for (position, property) in module.statics.iter().enumerate() {
+        let place = item_place("static", position);
+        validate_safe_name(&property.name, "static name").map_err(|err| err.within(&place))?;
         if !property_names.insert(property.name.clone()) {
-            return Err(MelocDiagnostic::invalid_module(format!(
-                "duplicate property name '{}'",
-                property.name
-            )));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::NameDuplicate,
+                format!("duplicate property name '{}'", property.name),
+            )
+            .within(&place));
         }
         validate_type_expr_with_names(&property.type_expr, &type_names)
             .map_err(|err| err.within(&format!("static '{}'", property.name)))?;
         if property.value.trim().is_empty() {
-            return Err(MelocDiagnostic::invalid_module(format!(
-                "static '{}': value must not be empty",
-                property.name
-            )));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::FieldEmpty,
+                format!("field 'value' must not be empty"),
+            )
+            .within(&format!("static '{}'", property.name)));
         }
     }
 
@@ -196,19 +226,22 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
     }
 
     let mut input_names = std::collections::BTreeSet::new();
-    for input in &module.inputs {
-        validate_safe_name(&input.name, "input name")?;
+    for (position, input) in module.inputs.iter().enumerate() {
+        let place = item_place("inputs", position);
+        validate_safe_name(&input.name, "input name").map_err(|err| err.within(&place))?;
         if !input_names.insert(input.name.clone()) {
-            return Err(MelocDiagnostic::invalid_module(format!(
-                "duplicate input name '{}'",
-                input.name
-            )));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::NameDuplicate,
+                format!("duplicate input name '{}'", input.name),
+            )
+            .within(&place));
         }
         if !property_names.insert(input.name.clone()) {
-            return Err(MelocDiagnostic::invalid_module(format!(
-                "property name '{}' is already used",
-                input.name
-            )));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::NameDuplicate,
+                format!("property name '{}' is already used", input.name),
+            )
+            .within(&place));
         }
         validate_type_expr_with_names(&input.type_expr, &type_names)
             .map_err(|err| err.within(&format!("input '{}'", input.name)))?;
@@ -216,27 +249,31 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
     }
 
     let mut derived_names = std::collections::BTreeSet::new();
-    for derived in &module.derived {
-        validate_safe_name(&derived.name, "derived name")?;
+    for (position, derived) in module.derived.iter().enumerate() {
+        let place = item_place("derived", position);
+        validate_safe_name(&derived.name, "derived name").map_err(|err| err.within(&place))?;
         if !derived_names.insert(derived.name.clone()) {
-            return Err(MelocDiagnostic::invalid_module(format!(
-                "duplicate derived name '{}'",
-                derived.name
-            )));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::NameDuplicate,
+                format!("duplicate derived name '{}'", derived.name),
+            )
+            .within(&place));
         }
         if !property_names.insert(derived.name.clone()) {
-            return Err(MelocDiagnostic::invalid_module(format!(
-                "property name '{}' is already used",
-                derived.name
-            )));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::NameDuplicate,
+                format!("property name '{}' is already used", derived.name),
+            )
+            .within(&place));
         }
         validate_type_expr_with_names(&derived.type_expr, &type_names)
             .map_err(|err| err.within(&format!("derived '{}'", derived.name)))?;
         if derived.formula.trim().is_empty() {
-            return Err(MelocDiagnostic::invalid_module(format!(
-                "derived '{}': formula must not be empty",
-                derived.name
-            )));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::FieldEmpty,
+                format!("field 'formula' must not be empty"),
+            )
+            .within(&format!("derived '{}'", derived.name)));
         }
     }
     for derived in deriveds_in_order(module)? {
@@ -254,9 +291,11 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
         validate_type_expr_with_names(&output.type_expr, &type_names)
             .map_err(|err| err.within("output"))?;
         if output.formula.trim().is_empty() {
-            return Err(MelocDiagnostic::invalid_module(
-                "output formula must not be empty",
-            ));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::FieldEmpty,
+                "field 'formula' must not be empty",
+            )
+            .within("output"));
         }
         check_formula_type(
             "output",
@@ -269,33 +308,47 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
 
     // Validate each structure: safe names, no duplicate properties, valid
     // property types and access rules.
-    for structure in &module.structures {
-        validate_safe_name(&structure.name, "structure name")?;
+    for (position, structure) in module.structures.iter().enumerate() {
+        let place = item_place("structures", position);
+
+        validate_safe_name(&structure.name, "structure name").map_err(|err| err.within(&place))?;
         if TYPE_KEYWORDS.contains(&structure.name.as_str())
             || RESERVED_WORDS.contains(&structure.name.as_str())
         {
-            return Err(MelocDiagnostic::invalid_module(format!(
-                "structure name '{}' is reserved",
-                structure.name
-            )));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::NameReserved,
+                format!("structure name '{}' is reserved", structure.name),
+            )
+            .within(&place));
         }
         let mut property_names = std::collections::BTreeSet::new();
-        for prop in &structure.properties {
-            validate_safe_name(&prop.name, "structure property name")?;
+        for (position, prop) in structure.properties.iter().enumerate() {
+            let place = format!(
+                "structure '{}': {}",
+                structure.name,
+                item_place("properties", position)
+            );
+            validate_safe_name(&prop.name, "structure property name")
+                .map_err(|err| err.within(&place))?;
             if NATIVES
                 .iter()
                 .any(|d| d.type_name == STRUCTURE && d.name == prop.name)
             {
-                return Err(MelocDiagnostic::invalid_module(format!(
-                    "structure '{}': property name '{}' is reserved for the native one",
-                    structure.name, prop.name
-                )));
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::NameReserved,
+                    format!(
+                        "property name '{}' is reserved for the native one",
+                        prop.name
+                    ),
+                )
+                .within(&place));
             }
             if !property_names.insert(prop.name.clone()) {
-                return Err(MelocDiagnostic::invalid_module(format!(
-                    "duplicate property name '{}' in structure '{}'",
-                    prop.name, structure.name
-                )));
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::NameDuplicate,
+                    format!("duplicate property name '{}'", prop.name),
+                )
+                .within(&place));
             }
             validate_type_expr_with_names(&prop.type_expr, &type_names).map_err(|err| {
                 err.within(&format!(
@@ -307,6 +360,11 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
     }
 
     Ok(statics)
+}
+
+/// The place of an element that cannot be named, counted from 1.
+pub(crate) fn item_place(field: &str, index: usize) -> String {
+    format!("{field}, item {}", index + 1)
 }
 
 /// Rejects structures that always need another value of themselves, because no
@@ -330,10 +388,14 @@ fn reject_endless_structures(module: &Module) -> Result<()> {
     dependency_order(&names, &uses)
         .map(|_| ())
         .map_err(|cycle| {
-            MelocDiagnostic::invalid_module(format!(
-                "structures cannot require themselves: {}; make one of the properties optional",
-                cycle.join(" → ")
-            ))
+            MelocDiagnostic::new(
+                ErrorCode::DeclarationEndlessStructure,
+                format!(
+                    "a structure cannot require itself: {}; make one of the properties optional",
+                    cycle.join(" → ")
+                ),
+            )
+            .within(&format!("structure '{}'", cycle[0]))
         })
 }
 
@@ -341,21 +403,26 @@ fn validate_doctype(doctype: &str) -> Result<()> {
     let prefix = "meloc@";
     let suffix = "/module";
     if !doctype.starts_with(prefix) || !doctype.ends_with(suffix) {
-        return Err(MelocDiagnostic::invalid_module(format!(
-            "invalid doctype '{doctype}': expected 'meloc@<semver>/module'"
-        )));
+        return Err(MelocDiagnostic::new(
+            ErrorCode::VersionInvalidDoctype,
+            format!("invalid doctype '{doctype}': expected 'meloc@<semver>/module'"),
+        ));
     }
     let version = &doctype[prefix.len()..doctype.len() - suffix.len()];
     if !is_semver(version) {
-        return Err(MelocDiagnostic::invalid_module(format!(
-            "invalid version in doctype: '{version}'"
-        )));
+        return Err(MelocDiagnostic::new(
+            ErrorCode::VersionInvalidDoctype,
+            format!("invalid version in doctype: '{version}'"),
+        ));
     }
     if version != SPEC_VERSION {
-        return Err(MelocDiagnostic::invalid_module(format!(
-            "the module follows version {version} of the specification, \
+        return Err(MelocDiagnostic::new(
+            ErrorCode::VersionUnsupported,
+            format!(
+                "the module follows version {version} of the specification, \
              but this interpreter only supports {SPEC_VERSION}"
-        )));
+            ),
+        ));
     }
     Ok(())
 }
@@ -464,39 +531,47 @@ fn list_inner_type(expr: &str) -> Option<&str> {
 
 pub fn validate_safe_name(name: &str, context: &str) -> Result<()> {
     if name.is_empty() || name.len() > 64 {
-        return Err(MelocDiagnostic::invalid_module(format!(
-            "invalid {context} '{name}': length must be between 1 and 64"
-        )));
+        return Err(MelocDiagnostic::new(
+            ErrorCode::NameInvalid,
+            format!("invalid {context} '{name}': length must be between 1 and 64"),
+        ));
     }
     if !name
         .chars()
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
     {
-        return Err(MelocDiagnostic::invalid_module(format!(
-            "invalid {context} '{name}': only lowercase letters, digits and hyphens are allowed"
-        )));
+        return Err(MelocDiagnostic::new(
+            ErrorCode::NameInvalid,
+            format!(
+                "invalid {context} '{name}': only lowercase letters, digits and hyphens are allowed"
+            ),
+        ));
     }
     if name.contains("--") {
-        return Err(MelocDiagnostic::invalid_module(format!(
-            "invalid {context} '{name}': consecutive hyphens are not allowed"
-        )));
+        return Err(MelocDiagnostic::new(
+            ErrorCode::NameInvalid,
+            format!("invalid {context} '{name}': consecutive hyphens are not allowed"),
+        ));
     }
     let first = name.chars().next().unwrap();
     if !first.is_ascii_lowercase() {
-        return Err(MelocDiagnostic::invalid_module(format!(
-            "invalid {context} '{name}': must start with a letter"
-        )));
+        return Err(MelocDiagnostic::new(
+            ErrorCode::NameInvalid,
+            format!("invalid {context} '{name}': must start with a letter"),
+        ));
     }
     let last = name.chars().last().unwrap();
     if !(last.is_ascii_lowercase() || last.is_ascii_digit()) {
-        return Err(MelocDiagnostic::invalid_module(format!(
-            "invalid {context} '{name}': must end with a letter or digit"
-        )));
+        return Err(MelocDiagnostic::new(
+            ErrorCode::NameInvalid,
+            format!("invalid {context} '{name}': must end with a letter or digit"),
+        ));
     }
     if RESERVED_WORDS.contains(&name) {
-        return Err(MelocDiagnostic::invalid_module(format!(
-            "invalid {context} '{name}': reserved word"
-        )));
+        return Err(MelocDiagnostic::new(
+            ErrorCode::NameReserved,
+            format!("invalid {context} '{name}': reserved word"),
+        ));
     }
     Ok(())
 }
@@ -504,17 +579,24 @@ pub fn validate_safe_name(name: &str, context: &str) -> Result<()> {
 pub fn validate_type_expr(expr: &str) -> Result<()> {
     let expr = expr.trim();
     if expr.is_empty() {
-        return Err(MelocDiagnostic::invalid_module(
-            "type expression must not be empty",
+        return Err(MelocDiagnostic::new(
+            ErrorCode::FieldEmpty,
+            "field 'type' must not be empty",
         ));
     }
     let empty_set = std::collections::BTreeSet::new();
     let mut parser = TypeParser::new(expr, &empty_set);
-    parser.parse_type()?;
+    parser.parse_type().map_err(|mut err| {
+        if err.code == ErrorCode::DeclarationInvalidType {
+            err.message = format!("invalid type expression '{expr}': {}", err.message);
+        }
+        err
+    })?;
     if parser.remaining() != 0 {
-        return Err(MelocDiagnostic::invalid_module(format!(
-            "invalid type expression '{expr}': unexpected trailing content"
-        )));
+        return Err(MelocDiagnostic::new(
+            ErrorCode::DeclarationInvalidType,
+            format!("invalid type expression '{expr}': unexpected trailing content"),
+        ));
     }
     Ok(())
 }
@@ -527,16 +609,23 @@ fn validate_type_expr_with_names(
 ) -> Result<()> {
     let expr = expr.trim();
     if expr.is_empty() {
-        return Err(MelocDiagnostic::invalid_module(
-            "type expression must not be empty",
+        return Err(MelocDiagnostic::new(
+            ErrorCode::FieldEmpty,
+            "field 'type' must not be empty",
         ));
     }
     let mut parser = TypeParser::new(expr, structure_names);
-    parser.parse_type()?;
+    parser.parse_type().map_err(|mut err| {
+        if err.code == ErrorCode::DeclarationInvalidType {
+            err.message = format!("invalid type expression '{expr}': {}", err.message);
+        }
+        err
+    })?;
     if parser.remaining() != 0 {
-        return Err(MelocDiagnostic::invalid_module(format!(
-            "invalid type expression '{expr}': unexpected trailing content"
-        )));
+        return Err(MelocDiagnostic::new(
+            ErrorCode::DeclarationInvalidType,
+            format!("invalid type expression '{expr}': unexpected trailing content"),
+        ));
     }
     Ok(())
 }
@@ -572,14 +661,18 @@ impl<'a> TypeParser<'a> {
     fn parse_core(&mut self) -> Result<()> {
         if self.consume_keyword("list") {
             if self.peek() != Some('(') {
-                return Err(MelocDiagnostic::invalid_module(
-                    "list type requires '(' ... ')'",
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::DeclarationInvalidType,
+                    "'list' needs its item type, such as 'list(text)'",
                 ));
             }
             self.pos += 1;
             self.parse_type()?;
             if self.peek() != Some(')') {
-                return Err(MelocDiagnostic::invalid_module("unterminated list type"));
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::DeclarationInvalidType,
+                    "a ')' is missing or misplaced",
+                ));
             }
             self.pos += 1;
             Ok(())
@@ -591,10 +684,10 @@ impl<'a> TypeParser<'a> {
         {
             Ok(())
         } else {
-            Err(MelocDiagnostic::invalid_module(format!(
-                "unknown type '{}'",
-                self.rest()
-            )))
+            Err(MelocDiagnostic::new(
+                ErrorCode::DeclarationUnknownType,
+                format!("unknown type '{}'", self.rest()),
+            ))
         }
     }
 

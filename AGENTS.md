@@ -378,7 +378,13 @@ An interpolation `{x}` is parsed as `x.as-text` (section 6.1 of the spec), so it
 - The types of native properties and functions are read from the `signature` of each entry in `native.rs`, which also generates the CLI help. Adding a native requires a complete signature: `name(input: type) → type`.
 - An optional type becomes non-optional only in `if property = some` and `filter(it = some)`.
 - The condition of `if` and the it expressions of `filter`, `count-filtered` and `every` must be assertions.
-- Errors that depend on values, such as a division by zero, are reported as `Execution error`, with the property and the cause.
+- Errors that depend on values, such as a division by zero, are reported during execution with a `value/...` code.
+
+#### 18.9a. Errors
+- Errors follow section 9.1 and Appendix B of the spec: `error[type/mismatch]: derived 'total': message`.
+- The codes are the variants of `ErrorCode` in `error.rs`. Adding one requires adding it to the spec and an example to `tests/error_codes.rs`.
+- `MelocDiagnostic::within` adds the place. The data that the spec requires for each code goes in the message.
+- Errors of the console itself, such as a file that cannot be read, have no code.
 
 #### 18.9b. Limits
 The spec allows interpreters to limit the size of values (section 6.8). These are the limits of this one:

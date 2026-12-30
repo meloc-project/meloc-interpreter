@@ -310,7 +310,7 @@ output:
         .to_string();
     assert_eq!(
         err,
-        "Type mismatch: output: list constructor cannot create a multi-type list"
+        "error[type/mixed-types]: output: all the items of a list must have the same type, found [number], [text]"
     );
 }
 

@@ -85,7 +85,7 @@ fn values_that_break_a_rule_are_errors() {
         ),
     ] {
         let err = output(type_expr, &[rule], formula).unwrap_err().to_string();
-        assert_eq!(err, format!("Rule not met: output: {message}"));
+        assert_eq!(err, format!("error[value/rule-not-met]: output: {message}"));
     }
 }
 
@@ -180,6 +180,9 @@ structures:
         ("8", "1", "output: structure 'cell': property 'size'"),
     ] {
         let err = run(x, base).unwrap_err();
-        assert!(err.starts_with(&format!("Rule not met: {place}")), "{err}");
+        assert!(
+            err.starts_with(&format!("error[value/rule-not-met]: {place}")),
+            "{err}"
+        );
     }
 }

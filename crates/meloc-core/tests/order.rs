@@ -84,7 +84,10 @@ fn cycles_are_rejected_showing_their_path() {
         ] {
             assert_eq!(
                 run(field, properties).unwrap_err(),
-                format!("Invalid module: {field} properties cannot depend on themselves: {path}")
+                format!(
+                    "error[declaration/circular-dependency]: {field} '{}': a property cannot depend on itself: {path}",
+                    &path[..1]
+                )
             );
         }
     }

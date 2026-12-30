@@ -219,12 +219,12 @@ fn badly_typed_formulas_are_rejected_during_validation() {
 fn errors_name_the_property_and_suggest_the_check() {
     assert_eq!(
         error("number", "name.count"),
-        "Type mismatch: output: 'count' is not available on [text?], which may be none; \
+        "error[type/possibly-none]: output: 'count' is not available on [text?], which may be none; \
          check it first with 'if name = some then ... else ...'"
     );
     assert_eq!(
         error("number", "title"),
-        "Type mismatch: output: formula 'title' is type [text], but 'number' was expected"
+        "error[type/mismatch]: output: formula 'title' is type [text], but 'number' was expected"
     );
 }
 
@@ -362,7 +362,7 @@ fn invalid_interpolations_are_rejected_during_validation() {
     }
     assert_eq!(
         error("text", r#""{name}""#),
-        "Type mismatch: output: 'as-text' is not available on [text?], which may be none; \
+        "error[type/possibly-none]: output: 'as-text' is not available on [text?], which may be none; \
          check it first with 'if name = some then ... else ...'"
     );
 }

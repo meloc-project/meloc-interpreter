@@ -1,6 +1,7 @@
 //! Lexer for Meloc formulas.
 
-use crate::error::{MelocDiagnostic, Result};
+use crate::error::{ErrorCode, MelocDiagnostic, Result};
+use std::fmt;
 
 /// A piece of a text literal.
 #[derive(Debug, Clone, PartialEq)]
@@ -30,6 +31,31 @@ pub(crate) enum Token {
     Minus,
     Colon,
     Eof,
+}
+
+impl fmt::Display for Token {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let symbol = match self {
+            Token::Number(text) | Token::Ident(text) => text,
+            Token::Text(_) => return f.write_str("a text"),
+            Token::Eof => return f.write_str("the end of the formula"),
+            Token::LParen => "(",
+            Token::RParen => ")",
+            Token::Comma => ",",
+            Token::Dot => ".",
+            Token::SlashSlash => "//",
+            Token::Equals => "=",
+            Token::NotEquals => "!=",
+            Token::Gt => ">",
+            Token::Gte => ">=",
+            Token::Lt => "<",
+            Token::Lte => "<=",
+            Token::Question => "?",
+            Token::Minus => "-",
+            Token::Colon => ":",
+        };
+        write!(f, "'{symbol}'")
+    }
 }
 
 pub(crate) fn tokenize(source: &str) -> Result<Vec<Token>> {
@@ -155,9 +181,10 @@ pub(crate) fn tokenize(source: &str) -> Result<Vec<Token>> {
                 pos += 1;
             }
             _ => {
-                return Err(MelocDiagnostic::invalid_module(format!(
-                    "unexpected character in formula: '{c}'"
-                )));
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::SyntaxUnexpectedToken,
+                    format!("character '{c}' does not belong to formulas"),
+                ));
             }
         }
     }
@@ -168,7 +195,7 @@ pub(crate) fn tokenize(source: &str) -> Result<Vec<Token>> {
 
 /// Reads a text literal, from its opening quote to its closing one.
 fn read_text(chars: &[char], pos: &mut usize) -> Result<Vec<TextPart>> {
-    let invalid = |message: &str| Err(MelocDiagnostic::invalid_module(message));
+    let invalid = |code: ErrorCode, message: &str| Err(MelocDiagnostic::new(code, message));
     let mut parts = Vec::new();
     let mut content = String::new();
     let mut in_formula = false;
@@ -187,13 +214,17 @@ fn read_text(chars: &[char], pos: &mut usize) -> Result<Vec<TextPart>> {
             }
             ('\\', escaped) => {
                 let sequence: String = ['\\'].into_iter().chain(escaped.copied()).collect();
-                return invalid(&format!(
-                    "unknown escape sequence '{sequence}' in text; \
+                return invalid(
+                    ErrorCode::SyntaxUnknownEscape,
+                    &format!(
+                        "unknown escape sequence '{sequence}' in text; \
                      the available ones are \\n, \\\", \\\\, \\{{ and \\}}"
-                ));
+                    ),
+                );
             }
             ('"', _) if in_formula => {
                 return invalid(
+                    ErrorCode::SyntaxInvalidInterpolation,
                     "unterminated interpolation in text: close it with '}', \
                      write quotes inside it as '\\\"', or write a literal brace as '\\{'",
                 );
@@ -205,7 +236,10 @@ fn read_text(chars: &[char], pos: &mut usize) -> Result<Vec<TextPart>> {
                 return Ok(parts);
             }
             ('{', _) if in_formula => {
-                return invalid("interpolations cannot be nested; write a literal brace as '\\{'");
+                return invalid(
+                    ErrorCode::SyntaxInvalidInterpolation,
+                    "interpolations cannot be nested; write a literal brace as '\\{'",
+                );
             }
             ('{', _) => {
                 if !content.is_empty() {
@@ -216,6 +250,7 @@ fn read_text(chars: &[char], pos: &mut usize) -> Result<Vec<TextPart>> {
             ('}', _) if in_formula => {
                 if content.trim().is_empty() {
                     return invalid(
+                        ErrorCode::SyntaxInvalidInterpolation,
                         "empty interpolation in text; write literal braces as '\\{\\}'",
                     );
                 }
@@ -223,10 +258,16 @@ fn read_text(chars: &[char], pos: &mut usize) -> Result<Vec<TextPart>> {
                 in_formula = false;
             }
             ('}', _) => {
-                return invalid("unexpected '}' in text; write a literal brace as '\\}'");
+                return invalid(
+                    ErrorCode::SyntaxInvalidInterpolation,
+                    "unexpected '}' in text; write a literal brace as '\\}'",
+                );
             }
             _ => content.push(c),
         }
     }
-    invalid("unterminated text literal in formula")
+    invalid(
+        ErrorCode::SyntaxUnterminatedText,
+        "unterminated text literal in formula",
+    )
 }

@@ -1,6 +1,7 @@
 use clap::{CommandFactory, FromArgMatches, Parser};
 use meloc_core::{
-    ExecutionResult, RuntimeValue, SPEC_VERSION, execute_module, parse_module, render_native_help,
+    ErrorCode, ExecutionResult, MelocDiagnostic, RuntimeValue, SPEC_VERSION, execute_module,
+    parse_module_bytes, render_native_help,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -48,12 +49,17 @@ fn parse_provided_inputs(raw: &[String]) -> Result<BTreeMap<String, String>, Str
     for entry in raw {
         let (name, value) = entry
             .split_once('=')
-            .ok_or_else(|| format!("invalid input '{entry}': expected name=value"))?;
+            .ok_or_else(|| format!("error: invalid input '{entry}': expected name=value"))?;
         if name.is_empty() {
-            return Err(format!("invalid input '{entry}': empty name"));
+            return Err(format!("error: invalid input '{entry}': empty name"));
         }
         if map.insert(name.to_string(), value.to_string()).is_some() {
-            return Err(format!("input '{name}' was provided more than once"));
+            return Err(MelocDiagnostic::new(
+                ErrorCode::InputRepeated,
+                "it was provided more than once",
+            )
+            .within(&format!("input '{name}'"))
+            .to_string());
         }
     }
     Ok(map)
@@ -76,12 +82,15 @@ fn run_file(path: &std::path::Path, raw_inputs: &[String]) {
         Err(err) => fail(&err),
     };
 
-    let source = match fs::read_to_string(path) {
+    let source = match fs::read(path) {
         Ok(s) => s,
-        Err(err) => fail(&format!("IO error: {err}")),
+        Err(err) => fail(&format!(
+            "error: '{}' cannot be read: {err}",
+            path.display()
+        )),
     };
 
-    let module = match parse_module(&source) {
+    let module = match parse_module_bytes(&source) {
         Ok(m) => m,
         Err(err) => fail(&err.to_string()),
     };
@@ -89,10 +98,14 @@ fn run_file(path: &std::path::Path, raw_inputs: &[String]) {
     // The file name must be the module name and the extension (spec §2 and §4.2).
     let expected = format!("{}.meloc", module.name);
     if path.file_name().and_then(|name| name.to_str()) != Some(expected.as_str()) {
-        fail(&format!(
-            "Invalid module: the file '{}' must be named '{expected}', like the module",
-            path.display()
-        ));
+        fail(
+            &MelocDiagnostic::new(
+                ErrorCode::FormatFileNameMismatch,
+                format!("the file must be named '{expected}', like the module"),
+            )
+            .within("module")
+            .to_string(),
+        );
     }
 
     match execute_module(&module, &provided) {
@@ -102,7 +115,7 @@ fn run_file(path: &std::path::Path, raw_inputs: &[String]) {
 }
 
 fn fail(message: &str) -> ! {
-    eprintln!("error: {message}");
+    eprintln!("{message}");
     std::process::exit(1);
 }
 

@@ -1,6 +1,6 @@
 //! Obligations of the specification that no other test file covers.
 
-use meloc_core::{DiagnosticKind, MelocDiagnostic, execute_module, parse_module};
+use meloc_core::{ErrorCode, MelocDiagnostic, execute_module, parse_module};
 use std::collections::BTreeMap;
 
 fn run(body: &str) -> Result<String, MelocDiagnostic> {
@@ -93,10 +93,10 @@ fn execution_errors_say_where_and_why() {
         ),
     ] {
         let err = run(&body).unwrap_err();
-        assert_eq!(err.kind, DiagnosticKind::Execution);
+        assert_eq!(err.code, ErrorCode::ValueDivisionByZero);
         assert_eq!(
             err.to_string(),
-            format!("Execution error: {place}: division by zero")
+            format!("error[value/division-by-zero]: {place}: division by zero")
         );
     }
     // an error inside a named input keeps its cause
@@ -109,7 +109,7 @@ fn other_errors_say_where() {
     let err = run("derived:\n  -\n    name: a\n    type: foo\n    formula: 1\n").unwrap_err();
     assert_eq!(
         err.to_string(),
-        "Invalid module: derived 'a': unknown type 'foo'"
+        "error[declaration/unknown-type]: derived 'a': unknown type 'foo'"
     );
 
     let module = parse_module(
@@ -150,7 +150,7 @@ fn structures_cannot_require_themselves() {
     ] {
         let err = module(a, b).unwrap_err().to_string();
         assert!(
-            err.contains(&format!("cannot require themselves: {path};")),
+            err.contains(&format!("cannot require itself: {path};")),
             "{err}"
         );
     }

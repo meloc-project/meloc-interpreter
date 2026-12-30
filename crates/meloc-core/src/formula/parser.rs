@@ -2,7 +2,7 @@
 
 use super::evaluator::parse_rational;
 use super::lexer::{TextPart, Token, tokenize};
-use crate::error::{MelocDiagnostic, Result};
+use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use crate::value::RuntimeValue;
 
 #[derive(Debug, Clone)]
@@ -57,10 +57,7 @@ pub(crate) fn parse_formula(source: &str) -> Result<Expr> {
     let mut parser = Parser::new(tokens);
     let expr = parser.parse_expr()?;
     if parser.pos + 1 != parser.tokens.len() {
-        return Err(MelocDiagnostic::invalid_module(format!(
-            "unexpected token in formula: {:?}",
-            parser.tokens[parser.pos]
-        )));
+        return Err(parser.unexpected("an operation or the end of the formula"));
     }
     Ok(expr)
 }
@@ -101,6 +98,19 @@ impl Parser {
     fn advance(&mut self) {
         if self.pos < self.tokens.len() {
             self.pos += 1;
+        }
+    }
+
+    fn unexpected(&self, expected: &str) -> MelocDiagnostic {
+        match self.peek() {
+            Token::Eof => MelocDiagnostic::new(
+                ErrorCode::SyntaxUnexpectedEnd,
+                format!("the formula ends where {expected} was expected"),
+            ),
+            found => MelocDiagnostic::new(
+                ErrorCode::SyntaxUnexpectedToken,
+                format!("found {found} where {expected} was expected"),
+            ),
         }
     }
 
@@ -173,7 +183,8 @@ impl Parser {
         self.advance();
         let right = self.parse_comparison()?;
         if matches!(self.peek(), Token::Equals | Token::NotEquals) {
-            return Err(MelocDiagnostic::invalid_module(
+            return Err(MelocDiagnostic::new(
+                ErrorCode::SyntaxAmbiguousOperation,
                 "chained equalities need parentheses: \
                  write '(a = b) = c', or 'a = b and b = c' to compare all of them",
             ));
@@ -216,7 +227,8 @@ impl Parser {
                 self.peek(),
                 Token::Equals | Token::NotEquals | Token::Gt | Token::Gte | Token::Lt | Token::Lte
             ) {
-                return Err(MelocDiagnostic::invalid_module(
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::SyntaxAmbiguousOperation,
                     "'not' next to a comparison needs parentheses: \
                      write '(not a) = b' or 'not (a = b)'",
                 ));
@@ -314,8 +326,13 @@ impl Parser {
                     let value = parse_rational(&n)?;
                     Ok(Expr::Literal(RuntimeValue::Number(-value)))
                 } else {
-                    Err(MelocDiagnostic::invalid_module("expected number after '-'"))
+                    Err(self.unexpected("a number after '-'"))
                 }
+            }
+            Token::Ident(name)
+                if ["and", "else", "if", "not", "or", "then"].contains(&name.as_str()) =>
+            {
+                Err(self.unexpected("a value"))
             }
             Token::Ident(name) => {
                 self.advance();
@@ -349,10 +366,7 @@ impl Parser {
                     Ok(Expr::Property(name))
                 }
             }
-            _ => Err(MelocDiagnostic::invalid_module(format!(
-                "unexpected token in formula: {:?}",
-                self.peek()
-            ))),
+            _ => Err(self.unexpected("a value")),
         }
     }
 
@@ -367,9 +381,12 @@ impl Parser {
             if self.peek() == &Token::Minus
                 && let Some(Token::Ident(name)) = self.tokens.get(self.pos + 1)
             {
-                return Err(MelocDiagnostic::invalid_module(format!(
-                    "invalid argument '-{name}': named arguments are written as '{name}: value'"
-                )));
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::SyntaxUnexpectedToken,
+                    format!(
+                        "invalid argument '-{name}': named arguments are written as '{name}: value'"
+                    ),
+                ));
             }
             if let Token::Ident(name) = self.peek().clone() {
                 if self.tokens.get(self.pos + 1) == Some(&Token::Colon) {
@@ -398,7 +415,8 @@ impl Parser {
             }
         }
         if saw_named && saw_positional {
-            return Err(MelocDiagnostic::invalid_module(
+            return Err(MelocDiagnostic::new(
+                ErrorCode::SyntaxMixedInputs,
                 "cannot mix named and positional arguments in a call",
             ));
         }
@@ -411,9 +429,7 @@ impl Parser {
                 self.advance();
                 Ok(())
             }
-            _ => Err(MelocDiagnostic::invalid_module(format!(
-                "expected keyword '{expected}'"
-            ))),
+            _ => Err(self.unexpected(&format!("'{expected}'"))),
         }
     }
 
@@ -423,7 +439,7 @@ impl Parser {
                 self.advance();
                 Ok(name)
             }
-            _ => Err(MelocDiagnostic::invalid_module("expected identifier")),
+            _ => Err(self.unexpected("a name")),
         }
     }
 
@@ -432,11 +448,7 @@ impl Parser {
             self.advance();
             Ok(())
         } else {
-            Err(MelocDiagnostic::invalid_module(format!(
-                "expected {:?}, found {:?}",
-                expected,
-                self.peek()
-            )))
+            Err(self.unexpected(&expected.to_string()))
         }
     }
 }

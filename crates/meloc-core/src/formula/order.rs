@@ -4,7 +4,7 @@
 //! properties of the same field that its formula uses.
 
 use super::parser::{Expr, parse_formula};
-use crate::error::{MelocDiagnostic, Result};
+use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use std::collections::BTreeMap;
 
 /// Returns the positions of `properties`, given as name and formula, in the
@@ -31,10 +31,11 @@ pub(crate) fn calculation_order(field: &str, properties: &[(&str, &str)]) -> Res
 
     let names: Vec<&str> = properties.iter().map(|(name, _)| *name).collect();
     dependency_order(&names, &uses).map_err(|cycle| {
-        MelocDiagnostic::invalid_module(format!(
-            "{field} properties cannot depend on themselves: {}",
-            cycle.join(" → ")
-        ))
+        MelocDiagnostic::new(
+            ErrorCode::DeclarationCircularDependency,
+            format!("a property cannot depend on itself: {}", cycle.join(" → ")),
+        )
+        .within(&format!("{field} '{}'", cycle[0]))
     })
 }
 

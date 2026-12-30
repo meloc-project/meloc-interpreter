@@ -1,6 +1,6 @@
 //! Value rules: the `rules` field of properties and outputs (spec §5.1).
 
-use crate::error::{MelocDiagnostic, Result};
+use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use crate::formula::parser::{Expr, parse_formula};
 use crate::formula::types::Type;
 use crate::value::RuntimeValue;
@@ -16,15 +16,11 @@ pub struct Rules {
 }
 
 impl Rules {
-    pub(crate) fn parse(place: &str, type_expr: &str, fields: &[(String, String)]) -> Result<Self> {
+    pub(crate) fn parse(type_expr: &str, fields: &[(String, String)]) -> Result<Self> {
         if fields.is_empty() {
             return Ok(Self::default());
         }
-        let invalid = |message: String| {
-            Err(MelocDiagnostic::invalid_module(format!(
-                "{place}: {message}"
-            )))
-        };
+        let invalid = |code: ErrorCode, message: String| Err(MelocDiagnostic::new(code, message));
         let mut base = Type::parse(type_expr);
         if let Type::Optional(inner) = base {
             base = *inner;
@@ -32,33 +28,50 @@ impl Rules {
         let available: &[&str] = match base {
             Type::Number => &["is-integer", "min-value", "max-value"],
             Type::Text | Type::List(_) => &["count", "min-count", "max-count"],
-            _ => return invalid(format!("type '{type_expr}' has no rules")),
+            _ => {
+                return invalid(
+                    ErrorCode::DeclarationUnknownRule,
+                    format!("type '{type_expr}' has no rules"),
+                );
+            }
         };
 
         let mut rules = Rules::default();
         for (name, source) in fields {
             if !available.contains(&name.as_str()) {
-                return invalid(format!(
-                    "unknown rule '{name}' for type '{type_expr}'; available rules: {}",
-                    available.join(", ")
-                ));
+                return invalid(
+                    ErrorCode::DeclarationUnknownRule,
+                    format!(
+                        "unknown rule '{name}' for type '{type_expr}'; available rules: {}",
+                        available.join(", ")
+                    ),
+                );
             }
             let value = match parse_formula(source) {
                 Ok(Expr::Literal(value)) => value,
                 _ => {
-                    return invalid(format!(
-                        "rule '{name}' must be a literal value, found '{source}'"
-                    ));
+                    return invalid(
+                        ErrorCode::DeclarationInvalidRuleValue,
+                        format!("rule '{name}' must be a literal value, found '{source}'"),
+                    );
                 }
             };
             match (name.as_str(), value) {
                 ("is-integer", RuntimeValue::Assertion(value)) => rules.is_integer = value,
-                ("is-integer", _) => return invalid("rule 'is-integer' must be yes or no".into()),
+                ("is-integer", _) => {
+                    return invalid(
+                        ErrorCode::DeclarationInvalidRuleValue,
+                        format!("rule 'is-integer' must be yes or no, found '{source}'"),
+                    );
+                }
                 ("min-value" | "max-value", RuntimeValue::Number(value)) => {
                     rules.limits.push((name.clone(), value));
                 }
                 ("min-value" | "max-value", _) => {
-                    return invalid(format!("rule '{name}' must be a number"));
+                    return invalid(
+                        ErrorCode::DeclarationInvalidRuleValue,
+                        format!("rule '{name}' must be a number, found '{source}'"),
+                    );
                 }
                 (_, RuntimeValue::Number(value))
                     if value.is_integer() && value >= BigRational::one() =>
@@ -66,9 +79,12 @@ impl Rules {
                     rules.limits.push((name.clone(), value));
                 }
                 _ => {
-                    return invalid(format!(
-                        "rule '{name}' must be a whole number greater than or equal to 1"
-                    ));
+                    return invalid(
+                        ErrorCode::DeclarationInvalidRuleValue,
+                        format!(
+                            "rule '{name}' must be a whole number greater than or equal to 1, found '{source}'"
+                        ),
+                    );
                 }
             }
         }
@@ -76,12 +92,14 @@ impl Rules {
         if rules.is_integer
             && let Some((name, _)) = rules.limits.iter().find(|(_, v)| !v.is_integer())
         {
-            return invalid(format!(
-                "rule '{name}' must be a whole number when 'is-integer' is yes"
-            ));
+            return invalid(
+                ErrorCode::DeclarationIncompatibleRules,
+                format!("rule '{name}' must be a whole number when 'is-integer' is yes"),
+            );
         }
         if rules.limit("count").is_some() && rules.limits.len() > 1 {
             return invalid(
+                ErrorCode::DeclarationIncompatibleRules,
                 "rule 'count' is not compatible with 'min-count' or 'max-count'".to_string(),
             );
         }
@@ -89,7 +107,10 @@ impl Rules {
             if let (Some(low), Some(high)) = (rules.limit(min), rules.limit(max))
                 && low > high
             {
-                return invalid(format!("rule '{min}' cannot be greater than '{max}'"));
+                return invalid(
+                    ErrorCode::DeclarationIncompatibleRules,
+                    format!("rule '{min}' cannot be greater than '{max}'"),
+                );
             }
         }
         Ok(rules)
@@ -112,10 +133,14 @@ impl Rules {
             _ => return Ok(()),
         };
         let broken = |rule: &str, expected: String| {
-            Err(MelocDiagnostic::rule_not_met(format!(
-                "{place}: {subject} is {}, but '{rule}' is {expected}",
-                RuntimeValue::Number(actual.clone()).to_text()
-            )))
+            Err(MelocDiagnostic::new(
+                ErrorCode::ValueRuleNotMet,
+                format!(
+                    "{subject} is {}, but '{rule}' is {expected}",
+                    RuntimeValue::Number(actual.clone()).to_text()
+                ),
+            )
+            .within(place))
         };
         if self.is_integer && !actual.is_integer() {
             return broken("is-integer", "yes".to_string());
