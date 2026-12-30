@@ -328,7 +328,26 @@ fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
             }
         }
         Expr::Binary { op, left, right } => {
-            check_operands(*op, left, right, env).map_err(|err| not_hint(err, *op, left))?;
+            match op {
+                BinOp::Equals | BinOp::NotEquals => {
+                    infer(left, env)?;
+                    infer(right, env)?;
+                }
+                BinOp::And => {
+                    expect(&Type::Assertion, left, "a logic operation", env)?;
+                    // the right side is only calculated when the left one is `yes`
+                    let env = &env.narrowed(left);
+                    expect(&Type::Assertion, right, "a logic operation", env)?;
+                }
+                BinOp::Or => {
+                    expect(&Type::Assertion, left, "a logic operation", env)?;
+                    expect(&Type::Assertion, right, "a logic operation", env)?;
+                }
+                BinOp::Gt | BinOp::Gte | BinOp::Lt | BinOp::Lte => {
+                    expect(&Type::Number, left, "a comparison", env)?;
+                    expect(&Type::Number, right, "a comparison", env)?;
+                }
+            }
             Ok(Type::Assertion)
         }
         Expr::Not(inner) => {
@@ -336,41 +355,6 @@ fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
             Ok(Type::Assertion)
         }
     }
-}
-
-fn check_operands(op: BinOp, left: &Expr, right: &Expr, env: &TypeEnv) -> Result<()> {
-    match op {
-        BinOp::Equals | BinOp::NotEquals => {
-            infer(left, env)?;
-            infer(right, env)?;
-        }
-        BinOp::And => {
-            expect(&Type::Assertion, left, "a logic operation", env)?;
-            // the right side is only calculated when the left one is `yes`
-            let env = &env.narrowed(left);
-            expect(&Type::Assertion, right, "a logic operation", env)?;
-        }
-        BinOp::Or => {
-            expect(&Type::Assertion, left, "a logic operation", env)?;
-            expect(&Type::Assertion, right, "a logic operation", env)?;
-        }
-        BinOp::Gt | BinOp::Gte | BinOp::Lt | BinOp::Lte => {
-            expect(&Type::Number, left, "a comparison", env)?;
-            expect(&Type::Number, right, "a comparison", env)?;
-        }
-    }
-    Ok(())
-}
-
-/// `not a = b` is `(not a) = b`: explains how to deny the whole operation.
-fn not_hint(mut err: MelocDiagnostic, op: BinOp, left: &Expr) -> MelocDiagnostic {
-    if matches!(left, Expr::Not(_)) && !matches!(op, BinOp::And | BinOp::Or) {
-        err.message.push_str(
-            "; 'not' only affects the value next to it: \
-             to deny the whole operation, write it in parentheses, such as 'not (a = b)'",
-        );
-    }
-    err
 }
 
 fn expect(expected: &Type, expr: &Expr, place: &str, env: &TypeEnv) -> Result<()> {

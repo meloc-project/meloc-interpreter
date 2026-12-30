@@ -568,7 +568,7 @@ The special values for indicating value existence are specified with the keyword
 
 There are three operation categories:
 
-- Logic: `and`, `or`, `not`. They only work with assertions. `and` and `or` skip their right side when the left one decides. `not` only affects the value next to it: `not a = b` is `(not a) = b`. Chained equalities (`a = b = c`) need parentheses.
+- Logic: `and`, `or`, `not`. They only work with assertions. `and` and `or` skip their right side when the left one decides. `not` denies the whole equality or comparison that follows it: `not a = b` is `not (a = b)`. On the right side it needs parentheses: `a = (not b)`. Chained equalities (`a = b = c`) need parentheses.
 - Equality: `=`, `!=`. They work with any kind of value, including none/some.
 - Comparison: `>`, `>=`, `<=`, `<`. They only work with numbers.
 

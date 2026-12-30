@@ -156,11 +156,11 @@ impl Parser {
     }
 
     fn parse_and(&mut self) -> Result<Expr> {
-        let mut left = self.parse_equality()?;
+        let mut left = self.parse_not()?;
         while let Token::Ident(k) = self.peek().clone() {
             if k == "and" {
                 self.advance();
-                let right = self.parse_equality()?;
+                let right = self.parse_not()?;
                 left = Expr::Binary {
                     op: BinOp::And,
                     left: Box::new(left),
@@ -171,6 +171,15 @@ impl Parser {
             }
         }
         Ok(left)
+    }
+
+    /// `not a = b` denies the whole operation: `not (a = b)`.
+    fn parse_not(&mut self) -> Result<Expr> {
+        if matches!(self.peek(), Token::Ident(k) if k == "not") {
+            self.advance();
+            return Ok(Expr::Not(Box::new(self.parse_not()?)));
+        }
+        self.parse_equality()
     }
 
     fn parse_equality(&mut self) -> Result<Expr> {
@@ -197,7 +206,7 @@ impl Parser {
     }
 
     fn parse_comparison(&mut self) -> Result<Expr> {
-        let mut left = self.parse_unary()?;
+        let mut left = self.parse_postfix()?;
         loop {
             let op = match self.peek() {
                 Token::Gt => BinOp::Gt,
@@ -207,7 +216,7 @@ impl Parser {
                 _ => break,
             };
             self.advance();
-            let right = self.parse_unary()?;
+            let right = self.parse_postfix()?;
             left = Expr::Binary {
                 op,
                 left: Box::new(left),
@@ -215,16 +224,6 @@ impl Parser {
             };
         }
         Ok(left)
-    }
-
-    fn parse_unary(&mut self) -> Result<Expr> {
-        if let Token::Ident(k) = self.peek().clone()
-            && k == "not"
-        {
-            self.advance();
-            return Ok(Expr::Not(Box::new(self.parse_unary()?)));
-        }
-        self.parse_postfix()
     }
 
     fn parse_postfix(&mut self) -> Result<Expr> {
@@ -318,9 +317,12 @@ impl Parser {
                     Err(self.unexpected("a number after '-'"))
                 }
             }
-            Token::Ident(name)
-                if ["and", "else", "if", "not", "or", "then"].contains(&name.as_str()) =>
-            {
+            // only the right side of an equality or a comparison gets here
+            Token::Ident(name) if name == "not" => Err(MelocDiagnostic::new(
+                ErrorCode::SyntaxAmbiguousOperation,
+                "'not' needs parentheses on the right side of an operation: write 'a = (not b)'",
+            )),
+            Token::Ident(name) if ["and", "else", "if", "or", "then"].contains(&name.as_str()) => {
                 Err(self.unexpected("a value"))
             }
             Token::Ident(name) => {

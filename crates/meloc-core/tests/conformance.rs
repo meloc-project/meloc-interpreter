@@ -197,41 +197,47 @@ fn operations_follow_their_precedence() {
         ("(not yes) = no", "yes"),
         ("not (yes = none)", "yes"),
         ("(not yes) = none", "no"),
-        ("yes = not no", "yes"),
         ("not not yes", "yes"),
         ("not \"a\".contains(\"b\")", "yes"),
     ] {
         assert_eq!(formula("assertion", source).unwrap(), expected, "{source}");
     }
-    // `not` only affects the value next to it
+    // `not` denies the whole equality or comparison that follows it
     for (source, expected) in [
+        ("not 1 = 2", "yes"),
+        ("not 1 != 2", "no"),
+        ("not 1 > 2", "yes"),
+        ("not 1 <= 2", "no"),
         ("not yes = no", "yes"),
-        ("not yes != no", "no"),
-        ("not not yes = no", "no"),
-        ("not (yes) = no", "yes"),
-        ("yes and not yes = no", "yes"),
-        ("not yes = none", "no"),
-        ("not (1 = 2)", "yes"),
+        ("not yes = none", "yes"),
+        ("(not yes) = none", "no"),
+        ("not none = some", "yes"),
+        ("not not 1 = 2", "no"),
+        ("not 1 < 2 = yes", "no"),
+        ("not 1 = 2 and 1 = 1", "yes"),
+        ("1 = 1 and not 1 = 2", "yes"),
+        ("not 1 = 1 or 2 = 2", "yes"),
+        ("yes = (not no)", "yes"),
     ] {
         assert_eq!(formula("assertion", source).unwrap(), expected, "{source}");
     }
     for source in [
-        "not 1 = 2",
-        "not 1 != 2",
-        "not 1 > 2",
-        "not 1 <= 2",
-        "not yes > 2",
-        "yes and not 1 = 2",
+        "yes = not no",
+        "yes != not no",
+        "1 > not no",
+        "yes and yes = not no",
     ] {
         let err = formula("assertion", source).unwrap_err();
-        assert_eq!(err.code, ErrorCode::TypeMismatch, "{source}: {err}");
-        assert!(
-            err.message.contains("such as 'not (a = b)'"),
+        assert_eq!(
+            err.code,
+            ErrorCode::SyntaxAmbiguousOperation,
             "{source}: {err}"
         );
+        assert!(err.message.contains("'a = (not b)'"), "{source}: {err}");
     }
-    let err = formula("assertion", "not 1").unwrap_err();
-    assert!(!err.message.contains("next to it"), "{err}");
+    for source in ["not 1", "(not 1) = 2", "not not", "not 1 > yes"] {
+        assert!(formula("assertion", source).is_err(), "{source}");
+    }
 }
 
 #[test]
@@ -241,7 +247,6 @@ fn chained_equalities_need_parentheses() {
         "1 != 2 = yes",
         "1 = 1 != no",
         "1 = 1 = 1 and yes",
-        "yes = not no = yes",
         "not yes = no = yes",
     ] {
         let err = formula("assertion", source).unwrap_err().to_string();
