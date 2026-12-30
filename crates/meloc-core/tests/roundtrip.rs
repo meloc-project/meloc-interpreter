@@ -32,12 +32,10 @@ fn text_roundtrip_with_escapes() {
     roundtrip(RuntimeValue::Text("Hello, world!".into()));
     roundtrip(RuntimeValue::Text("Hello, my \"amigo\"!".into()));
     roundtrip(RuntimeValue::Text("back\\slash and \"quote\"".into()));
-    roundtrip(RuntimeValue::Text("".into()));
 }
 
 #[test]
 fn list_roundtrip() {
-    roundtrip(RuntimeValue::List(vec![]));
     roundtrip(RuntimeValue::List(vec![
         RuntimeValue::Number(meloc_core::formula::rat(1)),
         RuntimeValue::Number(meloc_core::formula::rat(2)),
@@ -129,10 +127,7 @@ fn to_meloc_output_snapshot() {
 fn newline_escape_in_text_literal() {
     let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
     let value = evaluate_formula(r#""line1\nline2""#, &ctx).unwrap();
-    assert_eq!(
-        value,
-        RuntimeValue::Text("line1\nline2".to_string())
-    );
+    assert_eq!(value, RuntimeValue::Text("line1\nline2".to_string()));
     // roundtrip: to_meloc must re-escape the real newline back to \n
     assert_eq!(value.to_meloc(), "\"line1\\nline2\"");
     let reparsed = evaluate_formula(&value.to_meloc(), &ctx).unwrap();

@@ -123,7 +123,7 @@ These examples are not intended to define or limit Meloc’s application scope. 
 - Value rules: count (lists/texts), max-value, is-natural, has-decimals (numbers), etc.
 - Formula expressions: logic (and/or/not/if/then/else), list constructors (list), property reads (.count), method calls with named arguments (.get(index: number)), and mutable reads and calls (//round, //slice(position: 1)).
 - Native properties: for numbers (.round, .as-text), texts (.trimmed, .as-list) and lists (.count).
-- Native methods: for numbers (.divide(by: number)), texts (.split(by: text)) and lists (.add(item: value)).
+- Native methods: for numbers (.divide(by: number)), texts (.split(by: text)) and lists (.add(item: T)).
 - Data flow: output/inputs
 - State management: data/actions with set()
 - Calculations: derived formulas
@@ -358,7 +358,22 @@ Justification: optional types can be absent (`none`), so they need a default; no
 #### 18.7. Text literal escapes in formulas
 Text literals in formulas support `\n` (real newline, U+000A), `\\` (backslash), and `\"` (double quote). The escape is parsed by the formula lexer; `to_meloc()` re-escapes real newlines back to `\n` so the output is re-parseable.
 
-#### 18.8. Open decisions (pending confirmation)
+#### 18.8. Empty values
+- `""` and `list()` are other ways to write `none`. Any formula that would produce an empty text or list resolves to `none`.
+- `none` and `some` have no attributes or functions.
+- `none` cannot be converted into text: interpolating a `none` value or joining a list with `none` items is an error.
+- An optional input of a native function may be omitted; passing `none` has the same effect.
+
+#### 18.9. Type checking
+- Every formula is type checked during validation, without evaluating it (`formula/types.rs`), following section 6.8 of the spec. Provided input values are checked in the same way.
+- The types of native properties and functions are read from the `signature` of each entry in `native.rs`, which also generates the CLI help. Adding a native requires a complete signature: `name(input: type) → type`.
+- An optional type becomes non-optional only in `if property = some` and `filter(it = some)`.
+- The condition of `if` and the it expressions of `filter`, `count-filtered` and `every` must be assertions.
+- Errors that depend on values, such as a division by zero, are reported during execution.
+
+#### 18.10. Open decisions (pending confirmation)
+- **Inputs with `default-value`**: an input of type `T?` keeps that type inside formulas, even when its `default-value` is not `none`, so it must be checked with `if input = some` before using its attributes. A proposal to treat it as `T` is under discussion.
+- **Text interpolation**: `"Hello, {name}!"` is implemented but not defined in the spec yet. Optional values are accepted during validation and a `none` value is an error during execution.
 - **ISO thousand separator character**: currently a normal space (U+0020). Should it be a narrow no-break space (U+200A) instead? Suggestion: keep U+0020 for simplicity and compatibility.
 - **Canonical `Structure` output form**: currently `name(prop: value, ...)`. Is this the definitive form? Suggestion: yes, it is consistent with constructor syntax.
 - **`access` field on `derived`**: not implemented in MVP (deriveds are read-only). Suggestion: keep it that way until `data`/`actions` are implemented.
@@ -425,7 +440,7 @@ There are no specific rules for assertions.
 
 Assertions provide only the following native property:
 
-- `as-text`: converts the value into a text value (`no` -> `"no"`)
+- `as-text → text`: converts the value into a text value (`no` -> `"no"`)
 
 ### 12.OLD. Numbers
 
@@ -442,27 +457,27 @@ The following rule fields can be added for any number property or output:
 
 Numbers provide the following native properties and functions:
 
-- `absolute`: gets the absolute value of the number.
-- `add(number: number)`: performs an arithmetic addition.
-- `as-text`: converts the value into a text value using the canonical Meloc number form.
-- `clamp(min: number, max: number)`: limits the number to an inclusive range; `min` cannot be greater than `max`.
-- `divide(by: number)`: performs an exact arithmetic division; division by zero is an error.
-- `is-even`: returns if the number is even. Returns an assertion.
-- `is-odd`: returns if the number is odd. Returns an assertion.
-- `modulo(by: number)`: retrieves the remainder from the division by the specified number; a zero divisor is an error.
-- `multiply(number: number)`: performs an arithmetic multiplication.
-- `power(of: number)`: performs an integer exponentiation; the exponent must be a whole number.
-- `root(degree: number)`: gets the exact nth root; the degree must be a positive whole number and a non-exact root is an error.
-- `round`: rounds the number. Standard rounding is performed to the nearest integer.
-- `round-down`: rounds the number down.
-- `round-to(decimal-places: number)`: rounds the number to the specified decimal places; decimal places must be a whole number.
-- `round-up`: rounds the number up.
-- `subtract(number: number)`: performs an arithmetic subtraction.
-- `with-thousand-separators`: formats the number with ISO thousand separators (groups of three digits separated by a space); sign and fractional part are preserved.
+- `absolute → number`: gets the absolute value of the number.
+- `add(number: number) → number`: performs an arithmetic addition.
+- `as-text → text`: converts the value into a text value using the canonical Meloc number form.
+- `clamp(min: number, max: number) → number`: limits the number to an inclusive range; `min` cannot be greater than `max`.
+- `divide(by: number) → number`: performs an exact arithmetic division; division by zero is an error.
+- `is-even → assertion`: returns if the number is even. Returns an assertion.
+- `is-odd → assertion`: returns if the number is odd. Returns an assertion.
+- `modulo(by: number) → number`: retrieves the remainder from the division by the specified number; a zero divisor is an error.
+- `multiply(number: number) → number`: performs an arithmetic multiplication.
+- `power(of: number) → number`: performs an integer exponentiation; the exponent must be a whole number.
+- `root(degree: number) → number`: gets the exact nth root; the degree must be a positive whole number and a non-exact root is an error.
+- `round → number`: rounds the number. Standard rounding is performed to the nearest integer.
+- `round-down → number`: rounds the number down.
+- `round-to(decimal-places: number) → number`: rounds the number to the specified decimal places; decimal places must be a whole number.
+- `round-up → number`: rounds the number up.
+- `subtract(number: number) → number`: performs an arithmetic subtraction.
+- `with-thousand-separators → text`: formats the number with ISO thousand separators (groups of three digits separated by a space); sign and fractional part are preserved.
 
 ### 13.OLD. Texts
 
-The base type for texts is specified with the keyword `text` and admits any sequence of UTF-8 characters: `Hello, Meloc! 🍑`. Equality operations are allowed and are performed in the most literal sense, where `"hello" = " hello "` resolves `no`.
+The base type for texts is specified with the keyword `text` and admits any sequence of UTF-8 characters: `Hello, Meloc! 🍑`. Equality operations are allowed and are performed in the most literal sense, where `"hello" = " hello "` resolves `no`. The empty text is another way to write `none`: `"" = none` resolves `yes`, and only `text?` admits it.
 
 The following rule fields can be added for any number property or output:
 
@@ -472,32 +487,35 @@ The following rule fields can be added for any number property or output:
 
 Texts provide the following native properties and functions:
 
-- `add(text: text)`: concatenates a text at the end.
-- `as-assertion`: reads a `yes`/`no` text as an assertion; any other text is an error.
-- `as-list`: returns the list of one-character texts.
-- `as-number`: reads the text as a number; invalid text is an error.
-- `as-presence`: reads a `none`/`some` text as a presence value; any other text is an error.
-- `as-text`: returns the text itself.
-- `capitalized`: uppercases the first letter and leaves the rest unchanged.
-- `contains(text: text)`: checks if the text contains the exact specified text. Returns an assertion.
-- `count`: returns the number of characters in the text.
-- `ends-with(text: text)`: checks if the text ends with the exact specified text. Returns an assertion.
-- `lowercase`: returns the text in lowercase.
-- `replace(occurrence: text, replacement: text, count?)`: replaces all occurrences, or at most `count`; `count=1` replaces only the first occurrence.
-- `replace-all(occurrence: text, replacement: text)`: replaces every occurrence of the specified text by the specified replacement.
-- `replace-first(occurrence: text, replacement: text)`: replaces only the first occurrence of the specified text by the specified replacement.
-- `spaces-collapsed`: collapses every run of whitespace into a single space.
-- `split(by: text)`: splits the text into a list of texts.
-- `starts-with(text: text)`: checks if the text starts with the exact specified text. Returns an assertion.
-- `trimmed`: removes leading and trailing whitespace.
-- `uppercase`: returns the text in uppercase.
-- `with-thousand-separators`: parses the text as a number and formats it with ISO thousand separators (groups of three digits separated by a space); sign and fractional part are preserved.
+- `add(text: text) → text`: concatenates a text at the end.
+- `as-assertion → assertion`: reads a `yes`/`no` text as an assertion; any other text is an error.
+- `as-list → list(text)`: returns the list of one-character texts.
+- `as-number → number`: reads the text as a number; invalid text is an error.
+- `as-text → text`: returns the text itself.
+- `capitalized → text`: uppercases the first letter and leaves the rest unchanged.
+- `contains(text: text) → assertion`: checks if the text contains the exact specified text. Returns an assertion.
+- `count → number`: returns the number of characters in the text.
+- `ends-with(text: text) → assertion`: checks if the text ends with the exact specified text. Returns an assertion.
+- `lowercase → text`: returns the text in lowercase.
+- `replace(occurrence: text, replacement: text?, count: number?) → text?`: replaces all occurrences, or at most `count`; `count: 1` replaces only the first occurrence. An empty `replacement` removes the occurrences.
+- `replace-all(occurrence: text, replacement: text?) → text?`: replaces every occurrence of the specified text by the specified replacement.
+- `replace-first(occurrence: text, replacement: text?) → text?`: replaces only the first occurrence of the specified text by the specified replacement.
+- `spaces-collapsed → text`: collapses every run of whitespace into a single space.
+- `split(by: text) → list(text?)`: splits the text into a list of texts.
+- `starts-with(text: text) → assertion`: checks if the text starts with the exact specified text. Returns an assertion.
+- `trimmed → text?`: removes leading and trailing whitespace.
+- `uppercase → text`: returns the text in uppercase.
+- `with-thousand-separators → text`: parses the text as a number and formats it with ISO thousand separators (groups of three digits separated by a space); sign and fractional part are preserved.
 
 Text literals in formulas support the escape sequence `\n`, which is interpreted as a real newline character (U+000A) when the formula is evaluated. Backslash and double-quote are escaped as `\\` and `\"` respectively.
 
 ### 14.OLD. Lists
 
 The special type for lists is specified with the keyword `list` and admits any sequence of same-type values; values are encapsulated in parenthesis after the keyword and separated by commas: `list(yes, no)`, `list(5, -3, 8.75)`. Equality operations are allowed and are performed comparing each value, where `list(1, 2) = list(1, 2)` resolves `yes`.
+
+The constructor `repeated-list(value: T, count: number) → list(T)` builds a list with the same value repeated: `repeated-list(none, 9)`. The count must be a whole number greater than or equal to 1.
+
+The empty list is another way to write `none`: `list() = none` resolves `yes`, and only `list(T)?` admits it.
 
 The following rule fields can be added for any list property or output:
 
@@ -507,23 +525,22 @@ The following rule fields can be added for any list property or output:
 
 Lists provide the following native properties and functions:
 
-- `add(item: value)`: returns a copy with the item appended; the item must match the list’s item type.
-- `as-list`: returns a copy of the list itself.
-- `as-text`: joins the items without a separator, converting non-text items.
-- `count`: returns the number of items in the list.
-- `every(it expression)`: checks whether every item satisfies an assertion. Returns an assertion.
-- `fill(value: value, count: number)`: returns a new list with the specified value repeated _n_ times; the count must be a non-negative whole number.
-- `filter(it expression)`: returns only the items that match the assertion.
-- `get(index: number)`: returns the value located in the specified position. The first position is always `1`.
-- `has-items`: checks if the list contains items. Returns an assertion.
-- `join(list: list)`: concatenates two lists.
-- `join-as-text(separator: text)`: joins the items using the separator, converting non-text items.
-- `replace(occurrence: value, replacement: value, count?)`: returns a copy replacing all matches, or at most `count`; `count=1` replaces only the first matching item.
-- `replace-all(occurrence: value, replacement: value)`: returns a copy with every matching item replaced.
-- `reverse`: returns a copy with the items in reverse order.
-- `set(index: number, value: value)`: returns a copy with the value located in the specified position replaced. The first position is always `1`.
-- `sum`: returns the sum of all items; all items must be numbers.
-- `transform(it expression)`: produces a list by transforming each item.
+- `add(item: T) → list(T)`: returns a copy with the item appended; the item must match the list’s item type.
+- `as-list → list(T)`: returns a copy of the list itself.
+- `as-text → text`: joins the items without a separator, converting non-text items.
+- `count → number`: returns the number of items in the list.
+- `count-filtered(it expression) → number`: returns the number of items that match the assertion, or `0` when none does.
+- `every(it expression) → assertion`: checks whether every item satisfies an assertion. Returns an assertion.
+- `filter(it expression) → list(T)?`: returns only the items that match the assertion, or `none` when none does.
+- `get(index: number) → T`: returns the value located in the specified position. The first position is always `1`.
+- `join(list: list(T)) → list(T)`: concatenates two lists.
+- `join-as-text(separator: text) → text`: joins the items using the separator, converting non-text items.
+- `replace(occurrence: T, replacement: T, count: number?) → list(T)`: returns a copy replacing all matches, or at most `count`; `count: 1` replaces only the first matching item.
+- `replace-all(occurrence: T, replacement: T) → list(T)`: returns a copy with every matching item replaced.
+- `reverse → list(T)`: returns a copy with the items in reverse order.
+- `set(index: number, value: T) → list(T)`: returns a copy with the value located in the specified position replaced. The first position is always `1`.
+- `sum → number`: returns the sum of all items; all items must be numbers.
+- `transform(it expression) → list(U)`: produces a list by transforming each item.
 
 Indices must be whole numbers, and `get`/`set` require an existing 1-based position.
 
@@ -533,7 +550,7 @@ The special values for indicating value existence are specified with the keyword
 
 `none` is only a valid value when the property’s type is optional (`?`). It is not allowed to use `some` as a concrete value: it is mostly useful for comparing, where `friends = some` checks presence, but `friends.set(1, some)` doesn’t work.
 
-`none` and `some` provide the native property `as-text`, which returns `"none"` and `"some"` respectively.
+`none` and `some` have no attributes or functions: using any of them is an error.
 
 ### 16.OLD. Operations
 
@@ -607,7 +624,7 @@ data:
   - name: board
     type: list(symbol?)
     count: 9
-    initial-value: list().fill(none, 9)
+    initial-value: repeated-list(none, 9)
 
 selects:
   - name: symbol
@@ -638,7 +655,7 @@ derived:
 
   - name: turn
     type: number
-    formula: board.filter(it = some).count + 1
+    formula: board.count-filtered(it = some).add(1)
 
   - name: is-game-over
     type: assertion

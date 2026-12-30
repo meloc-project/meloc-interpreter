@@ -8,8 +8,9 @@ use num_rational::BigRational;
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
-use super::native::{attribute, call_method, is_homogeneous_list};
+use super::native::{attribute, call_method, repeated_list};
 use super::parser::{BinOp, Expr, parse_formula};
+use super::types::Type;
 
 #[derive(Clone)]
 pub struct EvalContext {
@@ -93,7 +94,13 @@ pub fn evaluate_formula_with_explain(source: &str, ctx: &EvalContext) -> Result<
     Ok(Evaluation { value, trace })
 }
 
+/// Evaluates an expression. Every value of a formula goes through here, so this
+/// is where empty texts and empty lists become `none`.
 pub(crate) fn eval(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
+    eval_raw(expr, ctx).map(RuntimeValue::empty_as_none)
+}
+
+fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
     match expr {
         Expr::Literal(v) => {
             if let RuntimeValue::Text(s) = v {
@@ -122,6 +129,9 @@ pub(crate) fn eval(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
         Expr::PropertyAccess { base, name } => {
             let base_val = eval(base, ctx)?;
             attribute(&base_val, name)
+        }
+        Expr::StructureConstructor { name, args } if name == "repeated-list" => {
+            repeated_list(args, ctx)
         }
         Expr::StructureConstructor { name, args } => {
             let structure = ctx.structures.get(name).ok_or_else(|| {
@@ -202,25 +212,20 @@ pub(crate) fn eval(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
             for item in items {
                 values.push(eval(item, ctx)?);
             }
-            if !is_homogeneous_list(&values) {
+            let list = RuntimeValue::List(values);
+            if Type::of_value(&list).is_none() {
                 return Err(MelocDiagnostic::type_mismatch(
                     "list constructor cannot create a multi-type list",
                 ));
             }
-            Ok(RuntimeValue::List(values))
+            Ok(list)
         }
         Expr::If {
             cond,
             then_branch,
             else_branch,
         } => {
-            let cond_val = eval(cond, ctx)?;
-            let is_true = match cond_val {
-                RuntimeValue::Assertion(v) => v,
-                RuntimeValue::None => false,
-                _ => true,
-            };
-            if is_true {
+            if as_assertion(&eval(cond, ctx)?)? {
                 eval(then_branch, ctx)
             } else {
                 eval(else_branch, ctx)
@@ -241,32 +246,55 @@ pub(crate) fn eval(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
     }
 }
 
+pub(crate) enum TextPart {
+    Literal(String),
+    Formula(String),
+}
+
+/// Splits a text literal into plain text and `{formula}` interpolations.
+pub(crate) fn text_parts(text: &str) -> Result<Vec<TextPart>> {
+    let mut parts = Vec::new();
+    let mut rest = text;
+    while let Some((literal, after)) = rest.split_once('{') {
+        let Some((formula, after)) = after.split_once('}') else {
+            return Err(MelocDiagnostic::invalid_module(
+                "unterminated interpolation in text",
+            ));
+        };
+        parts.push(TextPart::Literal(literal.to_string()));
+        parts.push(TextPart::Formula(formula.trim().to_string()));
+        rest = after;
+    }
+    parts.push(TextPart::Literal(rest.to_string()));
+    Ok(parts)
+}
+
 fn interpolate_text(text: &str, ctx: &EvalContext) -> Result<RuntimeValue> {
     let mut result = String::new();
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '{' {
-            let mut inner = String::new();
-            let mut found = false;
-            for c2 in chars.by_ref() {
-                if c2 == '}' {
-                    found = true;
-                    break;
+    for part in text_parts(text)? {
+        match part {
+            TextPart::Literal(literal) => result.push_str(&literal),
+            TextPart::Formula(formula) => match evaluate_formula(&formula, ctx)? {
+                RuntimeValue::None => {
+                    return Err(MelocDiagnostic::type_mismatch(format!(
+                        "'{{{formula}}}' is none and cannot be converted into text"
+                    )));
                 }
-                inner.push(c2);
-            }
-            if !found {
-                return Err(MelocDiagnostic::invalid_module(
-                    "unterminated interpolation in text",
-                ));
-            }
-            let value = evaluate_formula(inner.trim(), ctx)?;
-            result.push_str(&value.to_text());
-        } else {
-            result.push(c);
+                value => result.push_str(&value.to_text()),
+            },
         }
     }
     Ok(RuntimeValue::Text(result))
+}
+
+pub(crate) fn as_assertion(value: &RuntimeValue) -> Result<bool> {
+    match value {
+        RuntimeValue::Assertion(v) => Ok(*v),
+        _ => Err(MelocDiagnostic::type_mismatch(format!(
+            "expected an assertion, found {}",
+            runtime_type_name(value)
+        ))),
+    }
 }
 
 fn apply_binary(op: BinOp, l: RuntimeValue, r: RuntimeValue) -> Result<RuntimeValue> {

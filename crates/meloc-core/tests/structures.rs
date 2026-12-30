@@ -12,7 +12,7 @@ name: hello-person
 
 output:
   type: text
-  formula: "Hello, {person.name}! You are ".add(person.age.as-text.with-thousand-separators).add(" years old.")
+  formula: if person = some then "Hello, {person.name}! You are ".add(person.age.as-text.with-thousand-separators).add(" years old.") else "Hello!"
 
 inputs:
   -
@@ -580,8 +580,8 @@ inputs:
     type: person?
     default-value: person("world", 4500000000)
 output:
-    type: text
-    formula: person.name
+    type: text?
+    formula: if person = some then person.name else none
 "#;
     let m = parse_module(src).unwrap();
     let result = execute_module(&m, &BTreeMap::new()).unwrap();

@@ -21,6 +21,15 @@ pub enum RuntimeValue {
 }
 
 impl RuntimeValue {
+    /// An empty text and an empty list are other ways to write `none`.
+    pub(crate) fn empty_as_none(self) -> Self {
+        match self {
+            RuntimeValue::Text(s) if s.is_empty() => RuntimeValue::None,
+            RuntimeValue::List(items) if items.is_empty() => RuntimeValue::None,
+            other => other,
+        }
+    }
+
     pub fn to_meloc(&self) -> String {
         match self {
             RuntimeValue::None => "none".to_string(),

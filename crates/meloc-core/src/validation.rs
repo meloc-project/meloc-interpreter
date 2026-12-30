@@ -1,7 +1,8 @@
 //! Validation for Meloc modules (MVP scope).
 
 use crate::error::{MelocDiagnostic, Result};
-use crate::formula::{EvalContext, check_formula, evaluate_formula};
+use crate::formula::types::{Type, TypeEnv, formula_type};
+use crate::formula::{EvalContext, evaluate_formula};
 use crate::model::{Module, Structure};
 use crate::value::RuntimeValue;
 use std::collections::BTreeMap;
@@ -9,6 +10,27 @@ use std::collections::BTreeMap;
 const RESERVED_WORDS: &[&str] = &[
     "and", "else", "if", "it", "no", "none", "not", "or", "some", "then", "yes",
 ];
+
+/// Checks the type of a formula without evaluating it (spec §6.8). `place` is
+/// the property and `field` the name of the field that holds the formula.
+pub(crate) fn check_formula_type(
+    place: &str,
+    field: &str,
+    source: &str,
+    type_expr: &str,
+    env: &TypeEnv,
+) -> Result<()> {
+    let actual = formula_type(source, env).map_err(|mut err| {
+        err.message = format!("{place}: {}", err.message);
+        err
+    })?;
+    if !Type::parse(type_expr).accepts(&actual) {
+        return Err(MelocDiagnostic::type_mismatch(format!(
+            "{place}: {field} '{source}' is type [{actual}], but '{type_expr}' was expected"
+        )));
+    }
+    Ok(())
+}
 
 pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
     let mut statics = BTreeMap::new();
@@ -18,7 +40,16 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
         .cloned()
         .map(|s| (s.name.clone(), s))
         .collect();
+    let mut env = TypeEnv::new(&structures);
     for property in &module.statics {
+        check_formula_type(
+            &format!("static '{}'", property.name),
+            "value",
+            &property.value,
+            &property.type_expr,
+            &env,
+        )?;
+        env.declare(&property.name, &property.type_expr);
         let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone(), structures.clone());
         let value = evaluate_formula(&property.value, &ctx).map_err(|_| {
             MelocDiagnostic::invalid_module(format!(
@@ -84,6 +115,14 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
 
     let statics = resolve_statics(module)?;
 
+    // Default values only see statics; derived formulas also see the inputs and
+    // the deriveds above them.
+    let mut static_env = TypeEnv::new(&structures_map);
+    for property in &module.statics {
+        static_env.declare(&property.name, &property.type_expr);
+    }
+    let mut env = static_env.clone();
+
     let mut input_names = std::collections::BTreeSet::new();
     for input in &module.inputs {
         validate_safe_name(&input.name, "input name")?;
@@ -100,6 +139,7 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
             )));
         }
         validate_type_expr_with_structures(&input.type_expr, &structure_names)?;
+        env.declare(&input.name, &input.type_expr);
         let optional = input.type_expr.trim().ends_with('?');
         match &input.default_value {
             Some(default_value) => {
@@ -113,6 +153,13 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
                         "default-value is not allowed for a non-optional type",
                     ));
                 }
+                check_formula_type(
+                    &format!("input '{}'", input.name),
+                    "default-value",
+                    default_value,
+                    &input.type_expr,
+                    &static_env,
+                )?;
                 validate_default_value_type(
                     &input.name,
                     &input.type_expr,
@@ -152,7 +199,14 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
                 "derived formula must not be empty",
             ));
         }
-        check_formula(&derived.formula)?;
+        check_formula_type(
+            &format!("derived '{}'", derived.name),
+            "formula",
+            &derived.formula,
+            &derived.type_expr,
+            &env,
+        )?;
+        env.declare(&derived.name, &derived.type_expr);
     }
 
     if let Some(output) = &module.output {
@@ -162,12 +216,18 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
                 "output formula must not be empty",
             ));
         }
-        check_formula(&output.formula)?;
+        check_formula_type(
+            "output",
+            "formula",
+            &output.formula,
+            &output.type_expr,
+            &env,
+        )?;
     }
 
     // Validate each structure: safe names, no duplicate properties, valid
     // property types and access rules.
-    let type_keywords = ["assertion", "number", "text", "list"];
+    let type_keywords = ["assertion", "number", "text", "list", "repeated-list"];
     for structure in &module.structures {
         validate_safe_name(&structure.name, "structure name")?;
         if type_keywords.contains(&structure.name.as_str())

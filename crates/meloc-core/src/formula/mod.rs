@@ -4,6 +4,7 @@ pub mod evaluator;
 pub mod lexer;
 pub mod native;
 pub mod parser;
+pub(crate) mod types;
 
 pub use evaluator::{
     EvalContext, Evaluation, check_formula, evaluate_formula, evaluate_formula_with_explain,

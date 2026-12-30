@@ -123,7 +123,7 @@ inputs:
         type: number?
         default-value: base.add(5)
 output:
-    type: number
+    type: number?
     formula: extra
 "#,
     );

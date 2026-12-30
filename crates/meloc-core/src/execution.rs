@@ -1,6 +1,7 @@
 //! Execution of Meloc modules (MVP scope).
 
 use crate::error::{MelocDiagnostic, Result};
+use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
 use crate::model::{Module, Structure};
 use crate::validation::validate_module_with_statics;
@@ -31,7 +32,7 @@ pub fn execute_module(
 
     for input in &module.inputs {
         if let Some(raw) = provided.get(&input.name) {
-            let value = parse_input_value(&input.type_expr, raw, &statics, &structures)?;
+            let value = parse_input_value(&input.type_expr, raw, module, &statics, &structures)?;
             resolved.insert(input.name.clone(), value);
         } else if let Some(default_formula) = &input.default_value {
             let ctx =
@@ -109,18 +110,26 @@ fn is_optional_type(type_expr: &str) -> bool {
 fn parse_input_value(
     type_expr: &str,
     raw: &str,
+    module: &Module,
     statics: &BTreeMap<String, RuntimeValue>,
     structures: &BTreeMap<String, Structure>,
 ) -> Result<RuntimeValue> {
-    let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone(), structures.clone());
-    let value = evaluate_formula(raw, &ctx).map_err(|_| {
-        MelocDiagnostic::invalid_input(format!("invalid value for type '{type_expr}': '{raw}'"))
-    })?;
-    if !crate::validation::value_matches_type(&value, type_expr) {
+    let invalid = |err: MelocDiagnostic| {
+        MelocDiagnostic::invalid_input(format!(
+            "invalid value for type '{type_expr}': '{raw}' ({})",
+            err.message
+        ))
+    };
+    let mut env = TypeEnv::new(structures);
+    for property in &module.statics {
+        env.declare(&property.name, &property.type_expr);
+    }
+    let actual = formula_type(raw, &env).map_err(invalid)?;
+    if !Type::parse(type_expr).accepts(&actual) {
         return Err(MelocDiagnostic::type_mismatch(format!(
-            "value '{raw}' is type [{}], but '{type_expr}' was expected",
-            crate::validation::runtime_type_name(&value)
+            "value '{raw}' is type [{actual}], but '{type_expr}' was expected"
         )));
     }
-    Ok(value)
+    let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone(), structures.clone());
+    evaluate_formula(raw, &ctx).map_err(invalid)
 }

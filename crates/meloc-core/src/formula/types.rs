@@ -1,0 +1,517 @@
+//! Static type checker for Meloc formulas.
+//!
+//! Determines the type of a formula without evaluating it, from the declared
+//! types and the signatures in the native registry (`crate::native::NATIVES`).
+
+use super::evaluator::{TextPart, text_parts};
+use super::parser::{BinOp, Expr, parse_formula};
+use crate::error::{MelocDiagnostic, Result};
+use crate::model::Structure;
+use crate::native::{CONSTRUCTOR, NATIVES};
+use crate::value::RuntimeValue;
+use std::collections::BTreeMap;
+use std::fmt;
+
+type Args = [(Option<String>, Expr)];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Type {
+    /// The type of `none`: valid only where an optional type is expected.
+    None,
+    /// The type of `some`: valid only in comparisons.
+    Some,
+    Assertion,
+    Number,
+    Text,
+    List(Box<Type>),
+    Structure(String),
+    Optional(Box<Type>),
+}
+
+impl fmt::Display for Type {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Type::None => f.write_str("none"),
+            Type::Some => f.write_str("some"),
+            Type::Assertion => f.write_str("assertion"),
+            Type::Number => f.write_str("number"),
+            Type::Text => f.write_str("text"),
+            Type::List(item) => write!(f, "list({item})"),
+            Type::Structure(name) => f.write_str(name),
+            Type::Optional(inner) => write!(f, "{inner}?"),
+        }
+    }
+}
+
+impl Type {
+    /// Reads an already validated type expression.
+    pub(crate) fn parse(expr: &str) -> Type {
+        Self::parse_generic(expr, &Type::None)
+    }
+
+    /// Like `parse`, replacing the signature variable `T` with `item`.
+    fn parse_generic(expr: &str, item: &Type) -> Type {
+        let expr = expr.trim();
+        if let Some(inner) = expr.strip_suffix('?') {
+            return Self::parse_generic(inner, item).optional();
+        }
+        if let Some(inner) = expr
+            .strip_prefix("list(")
+            .and_then(|rest| rest.strip_suffix(')'))
+        {
+            return Type::List(Box::new(Self::parse_generic(inner, item)));
+        }
+        match expr {
+            "assertion" => Type::Assertion,
+            "number" => Type::Number,
+            "text" => Type::Text,
+            "T" => item.clone(),
+            name => Type::Structure(name.to_string()),
+        }
+    }
+
+    fn optional(self) -> Type {
+        match self {
+            Type::None | Type::Optional(_) => self,
+            other => Type::Optional(Box::new(other)),
+        }
+    }
+
+    fn has_optional(&self) -> bool {
+        match self {
+            Type::None | Type::Optional(_) => true,
+            Type::List(item) => item.has_optional(),
+            _ => false,
+        }
+    }
+
+    /// Whether a value of type `actual` is valid where `self` is expected.
+    pub(crate) fn accepts(&self, actual: &Type) -> bool {
+        match (self, actual) {
+            (Type::Some, _) | (_, Type::Some) => false,
+            (Type::Optional(_), Type::None) => true,
+            (Type::Optional(e), Type::Optional(a)) => e.accepts(a),
+            (Type::Optional(e), a) => e.accepts(a),
+            (Type::List(e), Type::List(a)) => e.accepts(a),
+            (e, a) => e == a,
+        }
+    }
+
+    /// The narrowest type that accepts both types, if there is one.
+    pub(crate) fn unify(self, other: Type) -> Option<Type> {
+        match (self, other) {
+            (Type::Some, _) | (_, Type::Some) => None,
+            (Type::None, t) | (t, Type::None) => Some(t.optional()),
+            (Type::Optional(a), Type::Optional(b)) => Some(a.unify(*b)?.optional()),
+            (Type::Optional(a), b) | (b, Type::Optional(a)) => Some(a.unify(b)?.optional()),
+            (Type::List(a), Type::List(b)) => Some(Type::List(Box::new(a.unify(*b)?))),
+            (a, b) => (a == b).then_some(a),
+        }
+    }
+
+    /// The type of a runtime value, or `None` for a multi-type list.
+    pub(crate) fn of_value(value: &RuntimeValue) -> Option<Type> {
+        Some(match value {
+            RuntimeValue::None => Type::None,
+            RuntimeValue::Some => Type::Some,
+            RuntimeValue::Assertion(_) => Type::Assertion,
+            RuntimeValue::Number(_) => Type::Number,
+            RuntimeValue::Text(_) => Type::Text,
+            RuntimeValue::Structure { name, .. } => Type::Structure(name.clone()),
+            RuntimeValue::List(items) => Type::List(Box::new(unify_all(
+                items.iter().map(Type::of_value).collect::<Option<_>>()?,
+            )?)),
+        })
+    }
+}
+
+/// Unifies the item types of a list. A list of `some` has no valid type.
+fn unify_all(types: Vec<Type>) -> Option<Type> {
+    let mut types = types.into_iter();
+    let first = types.next().unwrap_or(Type::None);
+    if first == Type::Some {
+        return None;
+    }
+    types.try_fold(first, Type::unify)
+}
+
+/// What a formula can see while being checked.
+#[derive(Clone)]
+pub(crate) struct TypeEnv<'a> {
+    pub(crate) properties: BTreeMap<String, Type>,
+    pub(crate) structures: &'a BTreeMap<String, Structure>,
+    it: Option<Type>,
+}
+
+impl<'a> TypeEnv<'a> {
+    pub(crate) fn new(structures: &'a BTreeMap<String, Structure>) -> Self {
+        Self {
+            properties: BTreeMap::new(),
+            structures,
+            it: None,
+        }
+    }
+
+    pub(crate) fn declare(&mut self, name: &str, type_expr: &str) {
+        self.properties
+            .insert(name.to_string(), Type::parse(type_expr));
+    }
+}
+
+/// Determines the type of a formula without evaluating it.
+pub(crate) fn formula_type(source: &str, env: &TypeEnv) -> Result<Type> {
+    infer(&parse_formula(source)?, env)
+}
+
+fn invalid<T>(message: impl Into<String>) -> Result<T> {
+    Err(MelocDiagnostic::invalid_module(message))
+}
+
+fn mismatch<T>(message: impl Into<String>) -> Result<T> {
+    Err(MelocDiagnostic::type_mismatch(message))
+}
+
+fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
+    match expr {
+        Expr::Literal(RuntimeValue::Text(text)) => {
+            for part in text_parts(text)? {
+                if let TextPart::Formula(source) = part
+                    && formula_type(&source, env)? == Type::Some
+                {
+                    return invalid("'some' cannot be used inside a text");
+                }
+            }
+            Ok(if text.is_empty() {
+                Type::None
+            } else {
+                Type::Text
+            })
+        }
+        Expr::Literal(value) => Ok(Type::of_value(value).expect("literals have a single type")),
+        Expr::Property(name) if name == "it" => env
+            .it
+            .clone()
+            .ok_or_else(|| MelocDiagnostic::invalid_module("'it' is not available here")),
+        Expr::Property(name) => {
+            env.properties.get(name).cloned().ok_or_else(|| {
+                MelocDiagnostic::invalid_module(format!("unknown property '{name}'"))
+            })
+        }
+        Expr::PropertyAccess { base, name } => member(base, name, None, env),
+        Expr::MethodCall { mutate: true, .. } => invalid("mutation ('//') is not supported"),
+        Expr::MethodCall {
+            base, name, args, ..
+        } => member(base, name, Some(args), env),
+        Expr::ListConstructor(items) => {
+            if items.is_empty() {
+                return Ok(Type::None);
+            }
+            let types = items
+                .iter()
+                .map(|item| infer(item, env))
+                .collect::<Result<_>>()?;
+            match unify_all(types) {
+                Some(item) => Ok(Type::List(Box::new(item))),
+                None => mismatch("list constructor cannot create a multi-type list"),
+            }
+        }
+        Expr::StructureConstructor { name, args } => constructor(name, args, env),
+        Expr::If {
+            cond,
+            then_branch,
+            else_branch,
+        } => {
+            expect(&Type::Assertion, cond, "the condition of 'if'", env)?;
+            let mut then_env = env.clone();
+            let mut else_env = env.clone();
+            if let Some(name) = presence_check(cond)
+                && let Some(Type::Optional(inner)) = env.properties.get(name)
+            {
+                then_env.properties.insert(name.into(), (**inner).clone());
+                else_env.properties.insert(name.into(), Type::None);
+            }
+            let then_type = infer(then_branch, &then_env)?;
+            let else_type = infer(else_branch, &else_env)?;
+            let message =
+                format!("'then' and 'else' have different types: [{then_type}] and [{else_type}]");
+            match then_type.unify(else_type) {
+                Some(t) => Ok(t),
+                None => mismatch(message),
+            }
+        }
+        Expr::Binary { op, left, right } => {
+            match op {
+                BinOp::Equals | BinOp::NotEquals => {
+                    infer(left, env)?;
+                    infer(right, env)?;
+                }
+                BinOp::And | BinOp::Or => {
+                    expect(&Type::Assertion, left, "a logic operation", env)?;
+                    expect(&Type::Assertion, right, "a logic operation", env)?;
+                }
+                BinOp::Gt | BinOp::Gte | BinOp::Lt | BinOp::Lte => {
+                    expect(&Type::Number, left, "a comparison", env)?;
+                    expect(&Type::Number, right, "a comparison", env)?;
+                }
+            }
+            Ok(Type::Assertion)
+        }
+        Expr::Not(inner) => {
+            expect(&Type::Assertion, inner, "a logic operation", env)?;
+            Ok(Type::Assertion)
+        }
+    }
+}
+
+fn expect(expected: &Type, expr: &Expr, place: &str, env: &TypeEnv) -> Result<()> {
+    let actual = infer(expr, env)?;
+    if expected.accepts(&actual) {
+        return Ok(());
+    }
+    let hint = match &actual {
+        Type::Optional(inner) if expected.accepts(inner) => presence_hint(expr),
+        _ => String::new(),
+    };
+    mismatch(format!(
+        "{place} expects [{expected}], but found [{actual}]{hint}"
+    ))
+}
+
+/// The property checked by a condition written exactly as `property = some`.
+fn presence_check(cond: &Expr) -> Option<&str> {
+    match cond {
+        Expr::Binary {
+            op: BinOp::Equals,
+            left,
+            right,
+        } => match (&**left, &**right) {
+            (Expr::Property(name), Expr::Literal(RuntimeValue::Some)) => Some(name),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn presence_hint(expr: &Expr) -> String {
+    match expr {
+        Expr::Property(name) if name == "it" => {
+            "; remove empty items first with 'filter(it = some)'".to_string()
+        }
+        Expr::Property(name) => {
+            format!("; check it first with 'if {name} = some then ... else ...'")
+        }
+        _ => {
+            "; declare it as a derived property and check it first with 'if ... = some'".to_string()
+        }
+    }
+}
+
+/// Type of `base.name` or `base.name(args)`.
+fn member(base: &Expr, name: &str, args: Option<&Args>, env: &TypeEnv) -> Result<Type> {
+    let base_type = infer(base, env)?;
+    let (type_name, item) = match &base_type {
+        Type::None | Type::Some => {
+            return invalid(format!(
+                "{base_type} has no attributes or functions: '{name}' is not available"
+            ));
+        }
+        Type::Optional(_) => {
+            return mismatch(format!(
+                "'{name}' is not available on [{base_type}], which may be none{}",
+                presence_hint(base)
+            ));
+        }
+        Type::Structure(structure) => return structure_property(structure, name, args, env),
+        Type::Assertion => ("assertion", None),
+        Type::Number => ("number", None),
+        Type::Text => ("text", None),
+        Type::List(item) => ("list", Some((**item).clone())),
+    };
+    let what = format!("{type_name}.{name}");
+    if let Some(item) = &item {
+        if name == "sum" && *item != Type::Number {
+            return mismatch(format!(
+                "{what} requires a list of numbers, found [{base_type}]"
+            ));
+        }
+        if matches!(name, "as-text" | "join-as-text") && item.has_optional() {
+            return mismatch(format!(
+                "{what} cannot convert [{base_type}], whose items may be none; remove them first with 'filter(it = some)'"
+            ));
+        }
+    }
+    native_call(type_name, name, &what, item, args, env)
+}
+
+/// Checks a call against its signature in the native registry.
+fn native_call(
+    type_name: &str,
+    name: &str,
+    what: &str,
+    mut item: Option<Type>,
+    args: Option<&Args>,
+    env: &TypeEnv,
+) -> Result<Type> {
+    let Some(def) = NATIVES
+        .iter()
+        .find(|d| d.type_name == type_name && d.name == name)
+    else {
+        return invalid(format!("unknown {type_name} property or function '{name}'"));
+    };
+    let (head, result) = def.signature.split_once(" → ").expect("signature result");
+    let params = head.split_once('(').map(|(_, p)| &p[..p.len() - 1]);
+    let args = match (params, args) {
+        (Some(_), None) => return invalid(format!("{what} requires its inputs in parentheses")),
+        (_, args) => args.unwrap_or(&[]),
+    };
+
+    if params == Some("it expression") {
+        let item = item.expect("it expressions belong to lists");
+        return it_call(name, what, item, result, args, env);
+    }
+
+    let params: Vec<(&str, &str)> = params
+        .into_iter()
+        .flat_map(|p| p.split(", "))
+        .map(|p| p.split_once(": ").expect("signature input"))
+        .collect();
+    let names: Vec<&str> = params.iter().map(|(name, _)| *name).collect();
+    let bound = bind(what, &names, args)?;
+
+    // `T` is still open for `repeated-list` and for lists that only hold none.
+    if matches!(item, None | Some(Type::None)) {
+        for ((_, type_expr), arg) in params.iter().zip(&bound) {
+            if let ("T", Some(arg)) = (*type_expr, arg) {
+                let arg_type = infer(arg, env)?;
+                item = match item {
+                    Some(t) => t.unify(arg_type),
+                    None => (arg_type != Type::Some).then_some(arg_type),
+                };
+                if item.is_none() {
+                    return mismatch(format!("{what} received items of different types"));
+                }
+            }
+        }
+    }
+    let item = item.unwrap_or(Type::None);
+
+    for ((param, type_expr), arg) in params.iter().zip(&bound) {
+        let expected = Type::parse_generic(type_expr, &item);
+        match arg {
+            Some(arg) => expect(&expected, arg, &format!("{what}: input '{param}'"), env)?,
+            None if type_expr.ends_with('?') => {}
+            None => return invalid(format!("{what}: missing input '{param}'")),
+        }
+    }
+    Ok(Type::parse_generic(result, &item))
+}
+
+/// Checks a list function that receives an it expression.
+fn it_call(
+    name: &str,
+    what: &str,
+    item: Type,
+    result: &str,
+    args: &Args,
+    env: &TypeEnv,
+) -> Result<Type> {
+    let [(None, body)] = args else {
+        return invalid(format!("{what} requires exactly one it expression"));
+    };
+    let mut it_env = env.clone();
+    it_env.it = Some(item.clone());
+    if name == "transform" {
+        return match infer(body, &it_env)? {
+            Type::Some => invalid("'some' is not a concrete value"),
+            body_type => Ok(Type::List(Box::new(body_type))),
+        };
+    }
+    expect(&Type::Assertion, body, what, &it_env)?;
+    let item = match item {
+        Type::Optional(inner) if name == "filter" && presence_check(body) == Some("it") => *inner,
+        item => item,
+    };
+    Ok(Type::parse_generic(result, &item))
+}
+
+fn structure_property(
+    structure: &str,
+    name: &str,
+    args: Option<&Args>,
+    env: &TypeEnv,
+) -> Result<Type> {
+    let Some(def) = env.structures.get(structure) else {
+        return invalid(format!("unknown structure '{structure}'"));
+    };
+    if args.is_some_and(|args| !args.is_empty()) {
+        return invalid(format!("'{structure}.{name}' does not accept inputs"));
+    }
+    if let Some(property) = def.properties.iter().find(|p| p.name == name) {
+        return Ok(Type::parse(&property.type_expr));
+    }
+    if name == "values" {
+        let types = def.properties.iter().map(|p| Type::parse(&p.type_expr));
+        return match unify_all(types.collect()) {
+            Some(item) => Ok(Type::List(Box::new(item))),
+            None => mismatch(format!(
+                "'{structure}.values' requires all properties to have the same type"
+            )),
+        };
+    }
+    invalid(format!("structure '{structure}' has no property '{name}'"))
+}
+
+fn constructor(name: &str, args: &Args, env: &TypeEnv) -> Result<Type> {
+    if NATIVES
+        .iter()
+        .any(|d| d.type_name == CONSTRUCTOR && d.name == name)
+    {
+        return native_call(CONSTRUCTOR, name, name, None, Some(args), env);
+    }
+    let Some(structure) = env.structures.get(name) else {
+        return invalid(format!("unknown structure '{name}'"));
+    };
+    let names: Vec<&str> = structure
+        .properties
+        .iter()
+        .map(|p| p.name.as_str())
+        .collect();
+    let bound = bind(&format!("structure '{name}'"), &names, args)?;
+    for (property, arg) in structure.properties.iter().zip(bound) {
+        let place = format!("structure '{name}': property '{}'", property.name);
+        match arg {
+            Some(arg) => expect(&Type::parse(&property.type_expr), arg, &place, env)?,
+            None => return invalid(format!("{place} is missing")),
+        }
+    }
+    Ok(Type::Structure(name.to_string()))
+}
+
+/// Pairs every parameter with its argument, if given. The parser already
+/// rejects calls that mix positional and named arguments.
+fn bind<'a>(what: &str, params: &[&str], args: &'a Args) -> Result<Vec<Option<&'a Expr>>> {
+    let mut bound = vec![None; params.len()];
+    for (position, (name, value)) in args.iter().enumerate() {
+        let index = match name {
+            None => position,
+            Some(name) => match params.iter().position(|p| p == name) {
+                Some(index) => index,
+                None => return invalid(format!("{what} has no input '{name}'")),
+            },
+        };
+        match bound.get_mut(index) {
+            None => {
+                return invalid(format!(
+                    "{what} accepts {} input(s), got {}",
+                    params.len(),
+                    args.len()
+                ));
+            }
+            Some(Some(_)) => {
+                return invalid(format!("{what}: input '{}' is repeated", params[index]));
+            }
+            Some(slot) => *slot = Some(value),
+        }
+    }
+    Ok(bound)
+}

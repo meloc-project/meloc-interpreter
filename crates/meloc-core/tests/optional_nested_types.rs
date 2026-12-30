@@ -56,10 +56,6 @@ fn none_inside_optional_item_type() {
         &RuntimeValue::List(vec![RuntimeValue::None, RuntimeValue::None]),
         "list(text?)"
     ));
-    assert!(value_matches_type(
-        &RuntimeValue::List(vec![]),
-        "list(text?)"
-    ));
     assert!(!value_matches_type(
         &RuntimeValue::List(vec![
             RuntimeValue::Text("a".into()),
@@ -79,7 +75,7 @@ fn nested_optional_list_types() {
     // list(list(text?)?)?
     let inner_ok = RuntimeValue::List(vec![RuntimeValue::Text("a".into()), RuntimeValue::None]);
     let inner_none_ok = RuntimeValue::None;
-    let list = RuntimeValue::List(vec![inner_ok, inner_none_ok, RuntimeValue::List(vec![])]);
+    let list = RuntimeValue::List(vec![inner_ok, inner_none_ok]);
     assert!(value_matches_type(&list, "list(list(text?)?)?"));
     assert!(value_matches_type(&list, "list(list(text?)?)"));
     // wrong inner concrete type

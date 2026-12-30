@@ -122,14 +122,13 @@ fn text_to_number() {
 }
 
 #[test]
-fn none_to_text() {
+fn none_and_some_have_no_attributes() {
     use meloc_core::EvalContext;
     use meloc_core::evaluate_formula;
     let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
-    assert_eq!(
-        evaluate_formula("none.as-text", &ctx).unwrap(),
-        RuntimeValue::Text("none".to_string())
-    );
+    for source in ["none.as-text", "some.as-text", "none.count", r#""".count"#] {
+        assert!(evaluate_formula(source, &ctx).is_err(), "{source}");
+    }
 }
 
 #[test]
@@ -168,7 +167,7 @@ fn text_add_named_and_positional() {
     use meloc_core::evaluate_formula;
     let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
     assert_eq!(
-        evaluate_formula(r#""You're cute ".add(some.as-text).add("how")"#, &ctx).unwrap(),
+        evaluate_formula(r#""You're cute ".add("some").add("how")"#, &ctx).unwrap(),
         RuntimeValue::Text("You're cute somehow".to_string())
     );
     assert_eq!(
@@ -211,10 +210,6 @@ fn some_keyword_semantics() {
     assert_eq!(
         evaluate_formula("\"5\" = 5.as-text", &ctx).unwrap(),
         RuntimeValue::Assertion(true)
-    );
-    assert_eq!(
-        evaluate_formula("some.as-text", &ctx).unwrap(),
-        RuntimeValue::Text("some".to_string())
     );
     // `some` cannot be a concrete output/default value
     assert!(evaluate_formula("if 5 = some then yes else no", &ctx).is_ok());
@@ -315,7 +310,7 @@ output:
         .to_string();
     assert_eq!(
         err,
-        "Type mismatch: list constructor cannot create a multi-type list"
+        "Type mismatch: output: list constructor cannot create a multi-type list"
     );
 }
 

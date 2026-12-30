@@ -131,15 +131,12 @@ fn text_native_properties_and_functions() {
         ("\"   \".spaces-collapsed", " "),
         ("\"hola\".capitalized", "Hola"),
         ("\"hOLA\".capitalized", "HOLA"),
-        ("\"\".capitalized", ""),
         ("\"hi\".as-list", "list(h, i)"),
         ("\"hi\".as-text", "hi"),
         ("\"5\".as-number", "5"),
         ("\"-8.75\".as-number", "-8.75"),
         ("\"yes\".as-assertion", "yes"),
         ("\"no\".as-assertion", "no"),
-        ("\"none\".as-presence", "none"),
-        ("\"some\".as-presence", "some"),
         ("\"hello\".contains(\"ell\")", "yes"),
         ("\"hello\".contains(\"x\")", "no"),
         ("\"hello\".ends-with(\"lo\")", "yes"),
@@ -163,8 +160,7 @@ fn text_native_properties_and_functions() {
     assert_invalid("\"true\".as-assertion");
     assert_invalid("\"1\".as-assertion");
     assert_invalid("\"YES\".as-assertion");
-    assert_invalid("\"true\".as-presence");
-    assert_invalid("\"yes\".as-presence");
+    assert_invalid("\"some\".as-presence");
     assert_invalid("\"a\".add(1)");
     assert_invalid("\"a\".add(\"b\", text: \"c\")");
 }
@@ -173,8 +169,8 @@ fn text_native_properties_and_functions() {
 fn list_native_properties_and_functions() {
     let cases = [
         ("list(1, 2, 3).count", "3"),
-        ("list(1, 2).has-items", "yes"),
-        ("list().has-items", "no"),
+        ("list(1, 2, 3).count-filtered(it.is-odd)", "2"),
+        ("list(1, 2, 3).count-filtered(it > 5)", "0"),
         ("list(1, 2).as-text", "12"),
         ("list(1, 2).as-list", "list(1, 2)"),
         ("list(1, 2).join-as-text(\", \")", "1, 2"),
@@ -187,8 +183,8 @@ fn list_native_properties_and_functions() {
         ("list(1, 2, 3, 4).filter(it.is-even)", "list(2, 4)"),
         ("list(1, 2, 3).transform(it.as-text)", "list(1, 2, 3)"),
         ("list(1, 2).every(it = some)", "yes"),
-        ("list().fill(\"x\", 2)", "list(x, x)"),
-        ("list().fill(value: \"x\", count: 2)", "list(x, x)"),
+        ("repeated-list(\"x\", 2)", "list(x, x)"),
+        ("repeated-list(value: none, count: 2)", "list(none, none)"),
         ("list(1, 2).join(list(3, 4))", "list(1, 2, 3, 4)"),
         ("list(1, 2).join(list: list(3))", "list(1, 2, 3)"),
         ("list(\"a\", \"b\").join-as-text(\", \")", "a, b"),
@@ -206,8 +202,8 @@ fn list_native_properties_and_functions() {
 
 #[test]
 fn none_and_some_native_properties() {
-    assert_valid("none.as-text", "none");
-    assert_valid("some.as-text", "some");
+    assert_invalid("none.as-text");
+    assert_invalid("some.as-text");
     assert_eq!(eval_value("none"), RuntimeValue::None);
     // `some` can be used in a formula (presence check) but not as concrete output
     assert_valid("5 = some", "yes");
@@ -279,10 +275,11 @@ fn numeric_conversions_do_not_silently_become_zero() {
     ] {
         assert_invalid(expr);
     }
-    // fill count requires a non-negative whole in-range number
-    assert_invalid("list().fill(1, 1.5)");
-    assert_invalid("list().fill(1, -1)");
-    assert_invalid("list().fill(1, 99999999999999999999999999999999)");
+    // repeated-list count requires a positive whole in-range number
+    assert_invalid("repeated-list(1, 1.5)");
+    assert_invalid("repeated-list(1, -1)");
+    assert_invalid("repeated-list(1, 0)");
+    assert_invalid("repeated-list(1, 99999999999999999999999999999999)");
     // root and modulo are explicit about invalid operands
     assert_invalid("9.root(1.5)");
     assert_invalid("9.root(-1)");
@@ -308,7 +305,7 @@ fn number_power_root_and_exactness_edges() {
 }
 
 #[test]
-fn list_get_set_replace_fill_and_add_edges() {
+fn list_get_set_replace_and_add_edges() {
     assert_invalid("list(1, 2).get(0)");
     assert_invalid("list(1, 2).get(3)");
     assert_invalid("list(1, 2).get(-1)");
@@ -319,10 +316,9 @@ fn list_get_set_replace_fill_and_add_edges() {
     assert_invalid("list(1, 2).replace(\"x\", 1)");
     assert_valid("list(1, 2).replace(9, 3)", "list(1, 2)");
     assert_valid("list(1, 2).replace(1, 1)", "list(1, 2)");
-    assert_valid("list().add(1)", "list(1)");
-    assert_invalid("list().fill(\"x\", -1)");
-    assert_invalid("list().fill(\"x\", 1.5)");
-    assert_valid("list().fill(\"x\", 0)", "list()");
+    assert_invalid("list().add(1)");
+    assert_invalid("list(1).fill(\"x\", 2)");
+    assert_invalid("list(1).has-items");
 }
 
 #[test]
@@ -403,4 +399,37 @@ fn replace_can_limit_count_and_aliases_work() {
     assert_invalid("\"banana\".replace(\"a\", \"o\", 1.5)");
     assert_invalid("list(1, 1).replace(1, 2, -1)");
     assert_invalid("list(1, 1).replace(1, 2, 1.5)");
+}
+
+#[test]
+fn empty_texts_and_lists_are_none() {
+    let none = [
+        r#""""#,
+        "list()",
+        r#""  ".trimmed"#,
+        r#""a".replace("a", "")"#,
+        r#""a".replace("a", none)"#,
+        r#""a".replace-all("a")"#,
+        r#""a".replace-first(occurrence: "a")"#,
+        "list(1, 2).filter(it > 5)",
+    ];
+    for expr in none {
+        assert_eq!(eval_value(expr), RuntimeValue::None, "expr: {expr}");
+    }
+    assert_valid("\"\" = none", "yes");
+    assert_valid("list() = none", "yes");
+    assert_valid("\"\" = some", "no");
+    assert_valid("list(\"a\", \"\") = list(\"a\", none)", "yes");
+    assert_valid("\"a,,b\".split(\",\")", "list(a, none, b)");
+    // an optional input may be omitted, and none is the same as omitting it
+    assert_valid("\"banana\".replace(\"a\", \"o\", none)", "bonono");
+}
+
+#[test]
+fn none_is_not_converted_into_text() {
+    assert_invalid("\"a\".add(\"\")");
+    assert_invalid("\"a\".contains(none)");
+    assert_invalid("list(\"a\", \"b\").join-as-text(\"\")");
+    assert_invalid("list(\"a\", none).as-text");
+    assert_invalid("\"Hello, {none}!\"");
 }

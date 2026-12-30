@@ -1,0 +1,281 @@
+//! Type checking of formulas during validation (spec §6.8).
+
+use meloc_core::{execute_module, parse_module, validate_module};
+use std::collections::BTreeMap;
+
+const PROPERTIES: &str = r#"doctype: meloc@0.1.0/module
+name: t
+structures:
+  -
+    name: person
+    properties:
+      -
+        name: name
+        type: text
+      -
+        name: nick
+        type: text?
+  -
+    name: point
+    properties:
+      -
+        name: x
+        type: number
+      -
+        name: y
+        type: number
+static:
+  -
+    name: title
+    type: text
+    value: "Title"
+  -
+    name: name
+    type: text?
+    value: "Ada"
+  -
+    name: missing
+    type: text?
+    value: none
+  -
+    name: is-active
+    type: assertion
+    value: yes
+  -
+    name: numbers
+    type: list(number)
+    value: list(1, 2, 3)
+  -
+    name: names
+    type: list(text?)
+    value: list("Ada", none, "Leo")
+  -
+    name: full
+    type: list(number?)
+    value: list(1, 2)
+  -
+    name: board
+    type: list(text?)
+    value: repeated-list(none, 9)
+  -
+    name: author
+    type: person
+    value: person("Ada", none)
+  -
+    name: origin
+    type: point
+    value: point(3, 4)
+"#;
+
+fn module(type_expr: &str, formula: &str) -> meloc_core::Module {
+    parse_module(&format!(
+        "{PROPERTIES}output:\n  type: {type_expr}\n  formula: {formula}\n"
+    ))
+    .unwrap()
+}
+
+fn error(type_expr: &str, formula: &str) -> String {
+    match validate_module(&module(type_expr, formula)) {
+        Ok(()) => panic!("should be invalid: [{type_expr}] {formula}"),
+        Err(err) => err.to_string(),
+    }
+}
+
+/// Valid modules must also execute: a well-typed formula never fails because
+/// of its types.
+#[test]
+fn well_typed_formulas_validate_and_execute() {
+    for (type_expr, formula, expected) in [
+        ("text", "title", "Title"),
+        ("text?", "title", "Title"),
+        ("text?", "title.trimmed", "Title"),
+        ("text?", "\"\"", "none"),
+        ("number", "if name = some then name.count else 0", "3"),
+        ("number", "if missing = some then missing.count else 0", "0"),
+        (
+            "number",
+            "if name = some then (if is-active then name.count else 1) else 0",
+            "3",
+        ),
+        (
+            "text",
+            "if name = some then \"{name.uppercase}\" else \"-\"",
+            "ADA",
+        ),
+        ("list(text)?", "names.filter(it = some)", "list(Ada, Leo)"),
+        ("list(text?)?", "names.filter(it != none)", "list(Ada, Leo)"),
+        ("list(number)?", "numbers.filter(it > 5)", "none"),
+        ("number", "names.count-filtered(it = some)", "2"),
+        (
+            "list(text)",
+            "numbers.transform(it.as-text)",
+            "list(1, 2, 3)",
+        ),
+        (
+            "list(assertion)",
+            "names.transform(it = some)",
+            "list(yes, no, yes)",
+        ),
+        ("text?", "names.get(2)", "none"),
+        ("number", "board.set(1, \"x\").count", "9"),
+        ("list(number?)", "full.add(none)", "list(1, 2, none)"),
+        (
+            "list(number?)",
+            "repeated-list(none, 2).add(1)",
+            "list(none, none, 1)",
+        ),
+        ("list(number)", "repeated-list(0, 2)", "list(0, 0)"),
+        ("list(text)?", "none", "none"),
+        (
+            "list(list(number?))",
+            "list(full, list(1, none))",
+            "list(list(1, 2), list(1, none))",
+        ),
+        ("text", "author.name", "Ada"),
+        ("text?", "author.nick", "none"),
+        ("number", "origin.values.sum", "7"),
+        ("assertion", "title = 5", "no"),
+    ] {
+        let m = module(type_expr, formula);
+        let result = execute_module(&m, &BTreeMap::new())
+            .unwrap_or_else(|err| panic!("[{type_expr}] {formula}: {err}"));
+        assert_eq!(result.output.unwrap().to_text(), expected, "{formula}");
+    }
+}
+
+#[test]
+fn badly_typed_formulas_are_rejected_during_validation() {
+    for (type_expr, formula) in [
+        // field type
+        ("number", "title"),
+        ("text", "name"),
+        ("text", "title.trimmed"),
+        ("text", "\"\""),
+        ("list(number)", "numbers.filter(it > 1)"),
+        ("list(number)", "list()"),
+        ("list(text)", "title.split(\",\")"),
+        ("number", "if is-active then 1 else none"),
+        // optional values, even when they hold a value during execution
+        ("number", "name.count"),
+        ("number", "names.transform(it.count).count"),
+        ("text", "names.as-text"),
+        ("text", "title.add(name)"),
+        ("number", "numbers.filter(it > 1).count"),
+        // conditions that do not narrow
+        ("number", "if name != none then name.count else 0"),
+        ("number", "if some = name then name.count else 0"),
+        (
+            "number",
+            "if name = some and is-active then name.count else 0",
+        ),
+        (
+            "number",
+            "if title.trimmed = some then title.trimmed.count else 0",
+        ),
+        ("number", "if name = some then 0 else name.count"),
+        (
+            "number",
+            "names.filter(it != none).transform(it.count).count",
+        ),
+        // the branch that would not run is checked too
+        ("number", "if yes then 1 else title"),
+        ("number", "if yes then 1 else 5.no-such-function"),
+        // inputs
+        ("text", "title.add(1)"),
+        ("text", "title.add(none)"),
+        ("number", "5.add()"),
+        ("number", "5.add(1, 2)"),
+        ("number", "5.add(other: 1)"),
+        ("number", "5.clamp(min: 1, min: 2)"),
+        ("list(number)", "numbers.add(\"4\")"),
+        ("list(number)", "numbers.add(none)"),
+        ("list(number)", "repeated-list(0)"),
+        ("list(number)", "numbers.repeated-list(0, 2)"),
+        ("person", "person(\"Ada\")"),
+        ("person", "person(none, none)"),
+        // operations
+        ("assertion", "not 5"),
+        ("assertion", "title and yes"),
+        ("assertion", "title > 5"),
+        ("text", "if title then \"a\" else \"b\""),
+        ("list(number)?", "numbers.filter(it)"),
+        ("list(number)?", "numbers.filter()"),
+        // names and values
+        ("number", "unknown"),
+        ("assertion", "it = some"),
+        ("text?", "some"),
+        ("text", "\"{unknown}\""),
+        ("number", "author.age"),
+        ("number", "title.sum"),
+        ("number", "names.sum"),
+        ("number", "5//round"),
+    ] {
+        error(type_expr, formula);
+    }
+}
+
+#[test]
+fn errors_name_the_property_and_suggest_the_check() {
+    assert_eq!(
+        error("number", "name.count"),
+        "Type mismatch: output: 'count' is not available on [text?], which may be none; \
+         check it first with 'if name = some then ... else ...'"
+    );
+    assert_eq!(
+        error("number", "title"),
+        "Type mismatch: output: formula 'title' is type [text], but 'number' was expected"
+    );
+}
+
+#[test]
+fn errors_that_depend_on_values_are_left_to_execution() {
+    for (type_expr, formula) in [
+        ("number", "1.divide(0)"),
+        ("number", "numbers.get(10)"),
+        ("number", "title.as-number"),
+    ] {
+        let m = module(type_expr, formula);
+        validate_module(&m).unwrap();
+        assert!(execute_module(&m, &BTreeMap::new()).is_err(), "{formula}");
+    }
+}
+
+#[test]
+fn deriveds_are_checked_in_order() {
+    let source = |first: &str, second: &str| {
+        format!(
+            "{PROPERTIES}derived:\n  -\n    name: known\n    type: list(text)?\n    formula: {first}\n  -\n    name: lengths\n    type: list(number)?\n    formula: {second}\noutput:\n  type: list(number)?\n  formula: lengths\n"
+        )
+    };
+    let lengths = "if known = some then known.transform(it.count) else none";
+    let m = parse_module(&source("names.filter(it = some)", lengths)).unwrap();
+    let result = execute_module(&m, &BTreeMap::new()).unwrap();
+    assert_eq!(result.output.unwrap().to_text(), "list(3, 3)");
+
+    for (first, second) in [
+        ("names", lengths),
+        ("names.filter(it = some)", "known.transform(it.count)"),
+        ("lengths", lengths),
+    ] {
+        let m = parse_module(&source(first, second)).unwrap();
+        assert!(validate_module(&m).is_err(), "{first} | {second}");
+    }
+}
+
+#[test]
+fn provided_inputs_are_checked() {
+    let m = parse_module(
+        "doctype: meloc@0.1.0/module\nname: t\ninputs:\n  -\n    name: person\n    type: text\noutput:\n  type: number\n  formula: person.count\n",
+    )
+    .unwrap();
+    let run = |raw: &str| {
+        execute_module(
+            &m,
+            &BTreeMap::from([("person".to_string(), raw.to_string())]),
+        )
+    };
+    assert_eq!(run("\"Ada\"").unwrap().output.unwrap().to_text(), "3");
+    for raw in ["\"\"", "none", "5", "\"a\".trimmed", "unknown"] {
+        assert!(run(raw).is_err(), "{raw}");
+    }
+}

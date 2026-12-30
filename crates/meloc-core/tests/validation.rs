@@ -255,7 +255,7 @@ output:
     type: number
     formula: list(1, "a").count
 "#;
-    // syntactically valid, but runtime evaluation would reject multi-type construction
+    // syntactically valid, but type checking rejects multi-type lists
     let module = parse_module(src).unwrap();
-    assert!(validate_module(&module).is_ok());
+    assert!(validate_module(&module).is_err());
 }

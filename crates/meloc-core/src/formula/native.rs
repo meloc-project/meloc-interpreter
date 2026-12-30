@@ -5,9 +5,10 @@ use crate::value::RuntimeValue;
 use num_rational::BigRational;
 
 use super::evaluator::{
-    EvalContext, eval, eval_arg, eval_optional_arg, parse_rational, rat, values_equal,
+    EvalContext, as_assertion, eval, eval_arg, eval_optional_arg, parse_rational, rat, values_equal,
 };
 use super::parser::Expr;
+use super::types::Type;
 
 pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue> {
     match base {
@@ -57,13 +58,6 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
                     "text '{s}' cannot be interpreted as assertion; expected 'yes' or 'no'"
                 ))),
             },
-            "as-presence" => match s.as_str() {
-                "none" => Ok(RuntimeValue::None),
-                "some" => Ok(RuntimeValue::Some),
-                _ => Err(MelocDiagnostic::type_mismatch(format!(
-                    "text '{s}' cannot be interpreted as presence; expected 'none' or 'some'"
-                ))),
-            },
             "with-thousand-separators" => {
                 let n = parse_rational(s).map_err(|_| {
                     MelocDiagnostic::type_mismatch(format!(
@@ -81,7 +75,6 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
                 num_bigint::BigInt::from(items.len()),
                 num_bigint::BigInt::from(1),
             ))),
-            "has-items" => Ok(RuntimeValue::Assertion(!items.is_empty())),
             "sum" => {
                 let mut total = BigRational::from_integer(num_bigint::BigInt::from(0));
                 for item in items {
@@ -100,7 +93,7 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
                 Ok(RuntimeValue::List(reversed))
             }
             "as-list" => Ok(RuntimeValue::List(items.clone())),
-            "as-text" => Ok(RuntimeValue::Text(list_to_text(items))),
+            "as-text" => Ok(RuntimeValue::Text(join_items(items, "")?)),
             _ => Err(MelocDiagnostic::invalid_module(format!(
                 "unknown list property '{name}'"
             ))),
@@ -111,18 +104,10 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
                 "unknown assertion property '{name}'"
             ))),
         },
-        RuntimeValue::None => match name {
-            "as-text" => Ok(RuntimeValue::Text("none".to_string())),
-            _ => Err(MelocDiagnostic::invalid_module(format!(
-                "unknown none property '{name}'"
-            ))),
-        },
-        RuntimeValue::Some => match name {
-            "as-text" => Ok(RuntimeValue::Text("some".to_string())),
-            _ => Err(MelocDiagnostic::invalid_module(format!(
-                "unknown some property '{name}'"
-            ))),
-        },
+        RuntimeValue::None | RuntimeValue::Some => Err(MelocDiagnostic::invalid_module(format!(
+            "{} has no attributes or functions: '{name}' is not available",
+            base.to_meloc()
+        ))),
         RuntimeValue::Structure { fields, .. } => {
             match fields.iter().find(|(prop, _)| prop == name) {
                 Some((_, value)) => Ok(value.clone()),
@@ -291,17 +276,14 @@ pub(crate) fn call_method(
         (RuntimeValue::Text(s), "replace-first") => {
             let occurrence = eval_arg(args, "occurrence", 0, ctx)?;
             let occurrence = as_text(&occurrence)?;
-            let replacement = eval_arg(args, "replacement", 1, ctx)?;
-            let replacement = as_text(&replacement)?;
+            let replacement = replacement_text(args, ctx)?;
             Ok(RuntimeValue::Text(s.replacen(&occurrence, &replacement, 1)))
         }
         (RuntimeValue::Text(s), "replace") => {
             let occurrence = eval_arg(args, "occurrence", 0, ctx)?;
             let occurrence = as_text(&occurrence)?;
-            let replacement = eval_arg(args, "replacement", 1, ctx)?;
-            let replacement = as_text(&replacement)?;
-            let count = eval_optional_arg(args, "count", 2, ctx)?;
-            match count {
+            let replacement = replacement_text(args, ctx)?;
+            match present_arg(args, "count", 2, ctx)? {
                 None => Ok(RuntimeValue::Text(s.replace(&occurrence, &replacement))),
                 Some(count) => {
                     let count = replacement_count(&count)?;
@@ -316,8 +298,7 @@ pub(crate) fn call_method(
         (RuntimeValue::Text(s), "replace-all") => {
             let occurrence = eval_arg(args, "occurrence", 0, ctx)?;
             let occurrence = as_text(&occurrence)?;
-            let replacement = eval_arg(args, "replacement", 1, ctx)?;
-            let replacement = as_text(&replacement)?;
+            let replacement = replacement_text(args, ctx)?;
             Ok(RuntimeValue::Text(s.replace(&occurrence, &replacement)))
         }
         (RuntimeValue::Text(s), "lowercase") => Ok(RuntimeValue::Text(s.to_lowercase())),
@@ -329,7 +310,7 @@ pub(crate) fn call_method(
             let by = as_text(&by)?;
             Ok(RuntimeValue::List(
                 s.split(&by)
-                    .map(|part| RuntimeValue::Text(part.to_string()))
+                    .map(|part| RuntimeValue::Text(part.to_string()).empty_as_none())
                     .collect(),
             ))
         }
@@ -359,14 +340,7 @@ pub(crate) fn call_method(
         (RuntimeValue::List(items), "add") => {
             let item =
                 eval_arg(args, "item", 0, ctx).or_else(|_| eval_arg(args, "value", 0, ctx))?;
-            if let Some(inner_type) = inferred_item_type(items)
-                && !crate::validation::value_matches_type(&item, &inner_type)
-            {
-                return Err(MelocDiagnostic::type_mismatch(format!(
-                    "cannot add item: expected {inner_type}, found {}",
-                    crate::validation::runtime_type_name(&item)
-                )));
-            }
+            check_item(items, &item, "add")?;
             let mut new_items = items.clone();
             new_items.push(item);
             Ok(RuntimeValue::List(new_items))
@@ -385,14 +359,7 @@ pub(crate) fn call_method(
             if index == 0 || index > items.len() {
                 return Err(MelocDiagnostic::invalid_module("list index out of range"));
             }
-            if let Some(inner_type) = inferred_item_type(items)
-                && !crate::validation::value_matches_type(&value, &inner_type)
-            {
-                return Err(MelocDiagnostic::invalid_module(format!(
-                    "cannot set item: expected {inner_type}, found {}",
-                    crate::validation::runtime_type_name(&value)
-                )));
-            }
+            check_item(items, &value, "set")?;
             let mut new_items = items.clone();
             new_items[index - 1] = value;
             Ok(RuntimeValue::List(new_items))
@@ -406,33 +373,16 @@ pub(crate) fn call_method(
                     *item = replacement.clone();
                 }
             }
-            if let Some(inner_type) = inferred_item_type(items) {
-                for value in [&occurrence, &replacement] {
-                    if !crate::validation::value_matches_type(value, &inner_type) {
-                        return Err(MelocDiagnostic::invalid_module(format!(
-                            "cannot replace item: expected {inner_type}, found {}",
-                            crate::validation::runtime_type_name(value)
-                        )));
-                    }
-                }
-            }
+            check_item(items, &occurrence, "replace")?;
+            check_item(items, &replacement, "replace")?;
             Ok(RuntimeValue::List(new_items))
         }
         (RuntimeValue::List(items), "replace") => {
             let occurrence = eval_arg(args, "occurrence", 0, ctx)?;
             let replacement = eval_arg(args, "replacement", 1, ctx)?;
-            if let Some(inner_type) = inferred_item_type(items) {
-                for value in [&occurrence, &replacement] {
-                    if !crate::validation::value_matches_type(value, &inner_type) {
-                        return Err(MelocDiagnostic::invalid_module(format!(
-                            "cannot replace item: expected {inner_type}, found {}",
-                            crate::validation::runtime_type_name(value)
-                        )));
-                    }
-                }
-            }
-            let count = eval_optional_arg(args, "count", 2, ctx)?;
-            let count = match count {
+            check_item(items, &occurrence, "replace")?;
+            check_item(items, &replacement, "replace")?;
+            let count = match present_arg(args, "count", 2, ctx)? {
                 None => usize::MAX,
                 Some(count) => replacement_count(&count)?,
             };
@@ -450,27 +400,11 @@ pub(crate) fn call_method(
             Ok(RuntimeValue::List(new_items))
         }
         (RuntimeValue::List(items), "filter") => {
-            if args.is_empty() {
-                return Err(MelocDiagnostic::invalid_module(
-                    "filter requires an it-expression",
-                ));
-            }
-            let cond_expr = &args[0].1;
-            let mut result = Vec::new();
-            for item in items {
-                let mut new_ctx = ctx.clone();
-                new_ctx.it = Some(item.clone());
-                let cond = eval(cond_expr, &new_ctx)?;
-                let is_true = match cond {
-                    RuntimeValue::Assertion(v) => v,
-                    _ => false,
-                };
-                if is_true {
-                    result.push(item.clone());
-                }
-            }
-            Ok(RuntimeValue::List(result))
+            Ok(RuntimeValue::List(matching_items(items, name, args, ctx)?))
         }
+        (RuntimeValue::List(items), "count-filtered") => Ok(RuntimeValue::Number(
+            BigRational::from_integer(matching_items(items, name, args, ctx)?.len().into()),
+        )),
         (RuntimeValue::List(items), "transform") => {
             if args.is_empty() {
                 return Err(MelocDiagnostic::invalid_module(
@@ -497,12 +431,7 @@ pub(crate) fn call_method(
             for item in items {
                 let mut new_ctx = ctx.clone();
                 new_ctx.it = Some(item.clone());
-                let cond = eval(cond_expr, &new_ctx)?;
-                let is_true = match cond {
-                    RuntimeValue::Assertion(v) => v,
-                    _ => false,
-                };
-                if !is_true {
+                if !as_assertion(&eval(cond_expr, &new_ctx)?)? {
                     all = false;
                     break;
                 }
@@ -533,8 +462,7 @@ pub(crate) fn call_method(
                     "join-as-text separator must be text",
                 ));
             };
-            let parts: Vec<String> = items.iter().map(item_to_text_for_join).collect();
-            Ok(RuntimeValue::Text(parts.join(&separator)))
+            Ok(RuntimeValue::Text(join_items(items, &separator)?))
         }
         (RuntimeValue::List(a), "join") => {
             let b = eval_arg(args, "list", 0, ctx).or_else(|_| eval_arg(args, "value", 0, ctx))?;
@@ -547,24 +475,80 @@ pub(crate) fn call_method(
                 _ => Err(MelocDiagnostic::invalid_module("join requires a list")),
             }
         }
-        (RuntimeValue::List(_items), "fill") => {
-            let value = eval_arg(args, "value", 0, ctx)?;
-            let count = eval_arg(args, "count", 1, ctx)?;
-            let count = as_number(&count)?;
-            if !count.is_integer() || count < rat(0) {
-                return Err(MelocDiagnostic::type_mismatch(
-                    "fill count must be a non-negative whole number",
-                ));
-            }
-            let count = num_traits::ToPrimitive::to_usize(&count)
-                .ok_or_else(|| MelocDiagnostic::type_mismatch("fill count out of range"))?;
-            Ok(RuntimeValue::List(vec![value; count]))
-        }
         (base, attr) if args.is_empty() => attribute(base, attr),
         _ => Err(MelocDiagnostic::invalid_module(format!(
             "unknown method '{name}' on value"
         ))),
     }
+}
+
+/// Constructor `repeated-list(value, count)`.
+pub(crate) fn repeated_list(
+    args: &[(Option<String>, Expr)],
+    ctx: &EvalContext,
+) -> Result<RuntimeValue> {
+    let value = eval_arg(args, "value", 0, ctx)?;
+    let count = as_number(&eval_arg(args, "count", 1, ctx)?)?;
+    if !count.is_integer() || count < rat(1) {
+        return Err(MelocDiagnostic::type_mismatch(
+            "repeated-list count must be a whole number greater than or equal to 1",
+        ));
+    }
+    let count = num_traits::ToPrimitive::to_usize(&count)
+        .ok_or_else(|| MelocDiagnostic::type_mismatch("repeated-list count out of range"))?;
+    Ok(RuntimeValue::List(vec![value; count]))
+}
+
+/// Items for which the it expression resolves to `yes`.
+fn matching_items(
+    items: &[RuntimeValue],
+    name: &str,
+    args: &[(Option<String>, Expr)],
+    ctx: &EvalContext,
+) -> Result<Vec<RuntimeValue>> {
+    let Some((_, cond)) = args.first() else {
+        return Err(MelocDiagnostic::invalid_module(format!(
+            "{name} requires an it-expression"
+        )));
+    };
+    let mut result = Vec::new();
+    for item in items {
+        let mut item_ctx = ctx.clone();
+        item_ctx.it = Some(item.clone());
+        if as_assertion(&eval(cond, &item_ctx)?)? {
+            result.push(item.clone());
+        }
+    }
+    Ok(result)
+}
+
+/// An optional argument, where passing `none` is the same as omitting it.
+fn present_arg(
+    args: &[(Option<String>, Expr)],
+    named: &str,
+    pos: usize,
+    ctx: &EvalContext,
+) -> Result<Option<RuntimeValue>> {
+    Ok(eval_optional_arg(args, named, pos, ctx)?.filter(|v| *v != RuntimeValue::None))
+}
+
+/// The `replacement` input of text functions; when absent, it removes the text.
+fn replacement_text(args: &[(Option<String>, Expr)], ctx: &EvalContext) -> Result<String> {
+    present_arg(args, "replacement", 1, ctx)?.map_or(Ok(String::new()), |v| as_text(&v))
+}
+
+/// Rejects a value whose type cannot live in the list. `none` is accepted here
+/// because only the static checker knows whether the item type is optional.
+fn check_item(items: &[RuntimeValue], value: &RuntimeValue, action: &str) -> Result<()> {
+    let mut candidate = items.to_vec();
+    candidate.push(value.clone());
+    if Type::of_value(&RuntimeValue::List(candidate)).is_none() {
+        return Err(MelocDiagnostic::type_mismatch(format!(
+            "cannot {action} item: {} does not match the item type",
+            crate::validation::runtime_type_name(value)
+        )));
+    }
+    Ok(())
 }
 
 fn bigint_nth_root(value: &num_bigint::BigInt, degree: u32) -> Option<num_bigint::BigInt> {
@@ -614,55 +598,15 @@ fn capitalize(s: &str) -> String {
     result
 }
 
-fn value_type_expr(value: &RuntimeValue) -> String {
-    match value {
-        RuntimeValue::None => "none".to_string(),
-        RuntimeValue::Some => "some".to_string(),
-        RuntimeValue::Assertion(_) => "assertion".to_string(),
-        RuntimeValue::Number(_) => "number".to_string(),
-        RuntimeValue::Text(_) => "text".to_string(),
-        RuntimeValue::List(items) => {
-            let inner = inferred_item_type(items).unwrap_or_else(|| "?".to_string());
-            format!("list({inner})")
-        }
-        RuntimeValue::Structure { name, .. } => name.clone(),
-    }
-}
-
-fn inferred_item_type(items: &[RuntimeValue]) -> Option<String> {
-    let non_none = items.iter().find(|v| !matches!(v, RuntimeValue::None))?;
-    let base = value_type_expr(non_none);
-    let has_none = items.iter().any(|v| matches!(v, RuntimeValue::None));
-    if has_none && !base.ends_with('?') {
-        Some(format!("{base}?"))
-    } else {
-        Some(base)
-    }
-}
-
-pub(crate) fn is_homogeneous_list(values: &[RuntimeValue]) -> bool {
-    let Some(base_type) = inferred_item_type(values) else {
-        return true;
-    };
-    let concrete_base = base_type.trim_end_matches('?');
-    values.iter().all(|v| {
-        if matches!(v, RuntimeValue::None) {
-            return base_type.ends_with('?') || concrete_base != base_type;
-        }
-        value_type_expr(v) == concrete_base
-    })
-}
-
-fn list_to_text(items: &[RuntimeValue]) -> String {
-    items.iter().map(item_to_text_for_join).collect()
-}
-
-fn item_to_text_for_join(value: &RuntimeValue) -> String {
-    match value {
-        RuntimeValue::Text(s) => s.clone(),
-        RuntimeValue::List(items) => list_to_text(items),
-        other => other.to_text(),
-    }
+fn join_items(items: &[RuntimeValue], separator: &str) -> Result<String> {
+    let parts = items.iter().map(|item| match item {
+        RuntimeValue::None => Err(MelocDiagnostic::type_mismatch(
+            "a none item cannot be converted into text",
+        )),
+        RuntimeValue::List(items) => join_items(items, ""),
+        other => Ok(other.to_text()),
+    });
+    Ok(parts.collect::<Result<Vec<_>>>()?.join(separator))
 }
 
 fn as_number(v: &RuntimeValue) -> Result<BigRational> {
@@ -717,6 +661,9 @@ fn replacement_count(value: &RuntimeValue) -> Result<usize> {
 fn as_text(v: &RuntimeValue) -> Result<String> {
     match v {
         RuntimeValue::Text(s) => Ok(s.clone()),
-        _ => Ok(v.to_text()),
+        _ => Err(MelocDiagnostic::type_mismatch(format!(
+            "expected a text, found {}",
+            crate::validation::runtime_type_name(v)
+        ))),
     }
 }
