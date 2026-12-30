@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 /// The version of the Meloc specification that this interpreter supports.
 pub const SPEC_VERSION: &str = "0.1.0";
 
+const TYPE_KEYWORDS: &[&str] = &["assertion", "number", "text", "list", "repeated-list"];
+
 const RESERVED_WORDS: &[&str] = &[
     "and", "else", "if", "it", "no", "none", "not", "or", "some", "then", "yes",
 ];
@@ -44,7 +46,7 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
         .cloned()
         .map(|s| (s.name.clone(), s))
         .collect();
-    let mut env = TypeEnv::new(&structures);
+    let mut env = TypeEnv::new(&structures, &module.selects);
     for property in &module.statics {
         check_formula_type(
             &format!("static '{}'", property.name),
@@ -54,7 +56,8 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
             &env,
         )?;
         env.declare(&property.name, &property.type_expr);
-        let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone(), structures.clone());
+        let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone(), structures.clone())
+            .with_selects(&module.selects);
         let value = evaluate_formula(&property.value, &ctx).map_err(|err| {
             if err.kind == DiagnosticKind::RuleNotMet {
                 return err;
@@ -120,7 +123,42 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
         }
     }
 
+    // Selects share their scope with the properties: `player.x`.
     let mut property_names = std::collections::BTreeSet::new();
+    let mut type_names = structure_names.clone();
+    for select in &module.selects {
+        validate_safe_name(&select.name, "select name")?;
+        if TYPE_KEYWORDS.contains(&select.name.as_str()) {
+            return Err(MelocDiagnostic::invalid_module(format!(
+                "select name '{}' is reserved",
+                select.name
+            )));
+        }
+        if !type_names.insert(select.name.clone()) {
+            return Err(MelocDiagnostic::invalid_module(format!(
+                "select name '{}' is already used",
+                select.name
+            )));
+        }
+        property_names.insert(select.name.clone());
+        if select.options.is_empty() {
+            return Err(MelocDiagnostic::invalid_module(format!(
+                "select '{}' must have at least one option",
+                select.name
+            )));
+        }
+        let mut options = std::collections::BTreeSet::new();
+        for option in &select.options {
+            validate_safe_name(option, "select option")?;
+            if !options.insert(option) {
+                return Err(MelocDiagnostic::invalid_module(format!(
+                    "duplicate option '{option}' in select '{}'",
+                    select.name
+                )));
+            }
+        }
+    }
+
     for property in &module.statics {
         validate_safe_name(&property.name, "static name")?;
         if !property_names.insert(property.name.clone()) {
@@ -129,7 +167,7 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
                 property.name
             )));
         }
-        validate_type_expr_with_structures(&property.type_expr, &structure_names)?;
+        validate_type_expr_with_names(&property.type_expr, &type_names)?;
         if property.value.trim().is_empty() {
             return Err(MelocDiagnostic::invalid_module(
                 "static value must not be empty",
@@ -140,7 +178,7 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
     let statics = resolve_statics(module)?;
 
     // Derived formulas see the statics, the inputs and the deriveds above them.
-    let mut env = TypeEnv::new(&structures_map);
+    let mut env = TypeEnv::new(&structures_map, &module.selects);
     for property in &module.statics {
         env.declare(&property.name, &property.type_expr);
     }
@@ -156,11 +194,11 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
         }
         if !property_names.insert(input.name.clone()) {
             return Err(MelocDiagnostic::invalid_module(format!(
-                "property name '{}' is already used by a static",
+                "property name '{}' is already used",
                 input.name
             )));
         }
-        validate_type_expr_with_structures(&input.type_expr, &structure_names)?;
+        validate_type_expr_with_names(&input.type_expr, &type_names)?;
         env.declare(&input.name, &input.type_expr);
     }
 
@@ -179,7 +217,7 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
                 derived.name
             )));
         }
-        validate_type_expr_with_structures(&derived.type_expr, &structure_names)?;
+        validate_type_expr_with_names(&derived.type_expr, &type_names)?;
         if derived.formula.trim().is_empty() {
             return Err(MelocDiagnostic::invalid_module(
                 "derived formula must not be empty",
@@ -196,7 +234,7 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
     }
 
     if let Some(output) = &module.output {
-        validate_type_expr_with_structures(&output.type_expr, &structure_names)?;
+        validate_type_expr_with_names(&output.type_expr, &type_names)?;
         if output.formula.trim().is_empty() {
             return Err(MelocDiagnostic::invalid_module(
                 "output formula must not be empty",
@@ -213,10 +251,9 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
 
     // Validate each structure: safe names, no duplicate properties, valid
     // property types and access rules.
-    let type_keywords = ["assertion", "number", "text", "list", "repeated-list"];
     for structure in &module.structures {
         validate_safe_name(&structure.name, "structure name")?;
-        if type_keywords.contains(&structure.name.as_str())
+        if TYPE_KEYWORDS.contains(&structure.name.as_str())
             || RESERVED_WORDS.contains(&structure.name.as_str())
         {
             return Err(MelocDiagnostic::invalid_module(format!(
@@ -242,7 +279,7 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
                     prop.name, structure.name
                 )));
             }
-            validate_type_expr_with_structures(&prop.type_expr, &structure_names)?;
+            validate_type_expr_with_names(&prop.type_expr, &type_names)?;
         }
     }
 
@@ -364,6 +401,7 @@ pub fn runtime_type_name(value: &RuntimeValue) -> String {
         RuntimeValue::Text(_) => "text".to_string(),
         RuntimeValue::List(_) => "list".to_string(),
         RuntimeValue::Structure { name, .. } => name.clone(),
+        RuntimeValue::Option { select, .. } => select.clone(),
     }
 }
 
@@ -389,10 +427,11 @@ pub fn value_matches_type(value: &RuntimeValue, type_expr: &str) -> bool {
                     _ => false,
                 }
             } else {
-                // structure type reference: match by structure name
+                // structure or select: match by name
                 matches!(
                     value,
-                    RuntimeValue::Structure { name, .. } if name == base
+                    RuntimeValue::Structure { name, .. }
+                        | RuntimeValue::Option { select: name, .. } if name == base
                 )
             }
         }
@@ -483,9 +522,9 @@ pub fn validate_type_expr(expr: &str) -> Result<()> {
     Ok(())
 }
 
-/// Like `validate_type_expr`, but also accepts user-defined structure names
+/// Like `validate_type_expr`, but also accepts user-defined structure and select names
 /// as valid type expressions (e.g. `person` or `person?`).
-fn validate_type_expr_with_structures(
+fn validate_type_expr_with_names(
     expr: &str,
     structure_names: &std::collections::BTreeSet<String>,
 ) -> Result<()> {

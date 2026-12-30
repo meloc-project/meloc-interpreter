@@ -344,6 +344,13 @@ Justification: the type is the only thing that says whether a value may be missi
 - `.values`: property that returns a list of all property values in declaration order. The names of the native properties of structures are reserved: no structure can declare a property called `values`.
 - Immutability: instances are immutable once built; mutability is defined by where the instance is used (inputs and statics cannot be modified from outside).
 
+#### 18.4b. Selects
+- `selects` is a top-level module field. Each select has a `name` and a non-empty list of `options`, which are unique safe names.
+- Select names share their scope with the module properties and cannot match a structure name.
+- An option is read as `player.x`. The name of the select alone is not a value.
+- `.as-text`: property that returns the name of the option. A select output is printed as `player.x`.
+- Options are equal only to the same option of the same select.
+
 #### 18.5. Derived properties
 - `derived` is calculated after `static` and `inputs`, before `output`.
 - Each derived formula can reference statics, inputs, previously declared deriveds, and structures.

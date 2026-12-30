@@ -1,6 +1,6 @@
 # meloc-interpreter
 
-Rust interpreter for Meloc modules. It supports version 0.1.0 of the specification. MVP scope: immutable `static`, `inputs`, `derived`, `output`, `structures`, `rules`, formula evaluation, type checking, and deterministic values (`assertion`, `number`, `text`, `list`, `none/some`). `data`, operations, actions, `selects`, mutation, REPL/eval/batch, `info/check/fmt`, `--explain`, WASM, and external publishing are left to separate branches or future work.
+Rust interpreter for Meloc modules. It supports version 0.1.0 of the specification. MVP scope: immutable `static`, `inputs`, `derived`, `output`, `selects`, `structures`, `rules`, formula evaluation, type checking, and deterministic values (`assertion`, `number`, `text`, `list`, `none/some`). `data`, operations, actions, mutation, REPL/eval/batch, `info/check/fmt`, `--explain`, WASM, and external publishing are left to separate branches or future work.
 
 ## Build
 

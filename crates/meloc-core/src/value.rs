@@ -13,6 +13,11 @@ pub enum RuntimeValue {
     Number(BigRational),
     Text(String),
     List(Vec<RuntimeValue>),
+    /// An option of a select: `player.x`.
+    Option {
+        select: String,
+        option: String,
+    },
     /// A user-defined structure instance, preserving property declaration order.
     Structure {
         name: String,
@@ -55,6 +60,7 @@ impl RuntimeValue {
                 let inner: Vec<String> = items.iter().map(RuntimeValue::to_meloc).collect();
                 format!("list({})", inner.join(", "))
             }
+            RuntimeValue::Option { select, option } => format!("{select}.{option}"),
             RuntimeValue::Structure { name, fields } => {
                 let inner: Vec<String> = fields
                     .iter()
@@ -68,6 +74,7 @@ impl RuntimeValue {
     pub fn to_text(&self) -> String {
         match self {
             RuntimeValue::Text(s) => s.clone(),
+            RuntimeValue::Option { option, .. } => option.clone(),
             RuntimeValue::List(items) => {
                 let inner: Vec<String> = items.iter().map(RuntimeValue::to_text).collect();
                 format!("list({})", inner.join(", "))

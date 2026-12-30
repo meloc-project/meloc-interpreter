@@ -2,7 +2,7 @@
 
 use crate::error::{MelocDiagnostic, Result};
 use crate::model::{
-    Derived, Input, Module, Output, Static, StaticAccess, Structure, StructureProperty,
+    Derived, Input, Module, Output, Select, Static, StaticAccess, Structure, StructureProperty,
 };
 use crate::rules::Rules;
 use nested_text::{Top, Value, loads};
@@ -190,6 +190,34 @@ fn parse_structure(pairs: &[(String, Value)]) -> Result<Structure> {
     })
 }
 
+fn parse_select(pairs: &[(String, Value)]) -> Result<Select> {
+    let mut name = None;
+    let mut options = None;
+
+    for (key, value) in pairs {
+        match key.as_str() {
+            "name" => name = Some(as_text(value, "select.name")?),
+            "options" => {
+                let items = value
+                    .as_list()
+                    .ok_or_else(|| invalid("field 'select.options' must be a list"))?;
+                options = Some(
+                    items
+                        .iter()
+                        .map(|item| as_text(item, "select.options"))
+                        .collect::<Result<_>>()?,
+                );
+            }
+            other => return Err(invalid(format!("unexpected field '{other}' in select"))),
+        }
+    }
+
+    Ok(Select {
+        name: name.ok_or_else(|| invalid("missing required field 'select.name'"))?,
+        options: options.ok_or_else(|| invalid("missing required field 'select.options'"))?,
+    })
+}
+
 fn parse_derived(pairs: &[(String, Value)]) -> Result<Derived> {
     let mut rules = Vec::new();
     let mut name = None;
@@ -240,6 +268,7 @@ pub fn parse_module(source: &str) -> Result<Module> {
     let mut statics = Vec::new();
     let mut inputs = Vec::new();
     let mut output = None;
+    let mut selects = Vec::new();
     let mut structures = Vec::new();
     let mut derived = Vec::new();
 
@@ -275,6 +304,17 @@ pub fn parse_module(source: &str) -> Result<Module> {
                     .as_dict()
                     .ok_or_else(|| invalid("field 'output' must be a dictionary"))?;
                 output = Some(parse_output(out_pairs)?);
+            }
+            "selects" => {
+                let items = value
+                    .as_list()
+                    .ok_or_else(|| invalid("field 'selects' must be a list"))?;
+                for item in items {
+                    let item_pairs = item
+                        .as_dict()
+                        .ok_or_else(|| invalid("each select must be a dictionary"))?;
+                    selects.push(parse_select(item_pairs)?);
+                }
             }
             "structures" => {
                 let items = value
@@ -312,6 +352,7 @@ pub fn parse_module(source: &str) -> Result<Module> {
         statics,
         inputs,
         output,
+        selects,
         structures,
         derived,
     })

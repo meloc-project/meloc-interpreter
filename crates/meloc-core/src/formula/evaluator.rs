@@ -1,7 +1,7 @@
 //! Expression evaluator for Meloc formulas.
 
 use crate::error::{MelocDiagnostic, Result};
-use crate::model::Structure;
+use crate::model::{Select, Structure};
 use crate::validation::{runtime_type_name, value_matches_type};
 use crate::value::RuntimeValue;
 use num_rational::BigRational;
@@ -18,6 +18,8 @@ pub struct EvalContext {
     pub statics: BTreeMap<String, RuntimeValue>,
     /// User-defined structures, keyed by name, preserving property order.
     pub structures: BTreeMap<String, Structure>,
+    /// Named enumerations, keyed by name.
+    pub selects: BTreeMap<String, Select>,
     /// Derived properties already evaluated, in declaration order.
     pub deriveds: BTreeMap<String, RuntimeValue>,
     pub it: Option<RuntimeValue>,
@@ -32,6 +34,7 @@ impl EvalContext {
             inputs,
             statics: BTreeMap::new(),
             structures,
+            selects: BTreeMap::new(),
             deriveds: BTreeMap::new(),
             it: None,
         }
@@ -46,10 +49,23 @@ impl EvalContext {
             inputs,
             statics,
             structures,
+            selects: BTreeMap::new(),
             deriveds: BTreeMap::new(),
             it: None,
         }
     }
+
+    pub fn with_selects(mut self, selects: &[Select]) -> Self {
+        self.selects = selects_by_name(selects);
+        self
+    }
+}
+
+pub(crate) fn selects_by_name(selects: &[Select]) -> BTreeMap<String, Select> {
+    selects
+        .iter()
+        .map(|select| (select.name.clone(), select.clone()))
+        .collect()
 }
 
 pub fn check_formula(source: &str) -> Result<()> {
@@ -135,6 +151,15 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
             }
         }
         Expr::PropertyAccess { base, name } => {
+            if let Expr::Property(select) = &**base
+                && let Some(def) = ctx.selects.get(select)
+                && def.options.contains(name)
+            {
+                return Ok(RuntimeValue::Option {
+                    select: select.clone(),
+                    option: name.clone(),
+                });
+            }
             let base_val = eval(base, ctx)?;
             attribute(&base_val, name)
         }
@@ -302,6 +327,7 @@ pub(crate) fn values_equal(l: &RuntimeValue, r: &RuntimeValue) -> bool {
         (RuntimeValue::Assertion(a), RuntimeValue::Assertion(b)) => a == b,
         (RuntimeValue::Number(a), RuntimeValue::Number(b)) => a == b,
         (RuntimeValue::Text(a), RuntimeValue::Text(b)) => a == b,
+        (RuntimeValue::Option { .. }, RuntimeValue::Option { .. }) => l == r,
         (RuntimeValue::List(a), RuntimeValue::List(b)) => {
             a.len() == b.len() && a.iter().zip(b).all(|(x, y)| values_equal(x, y))
         }

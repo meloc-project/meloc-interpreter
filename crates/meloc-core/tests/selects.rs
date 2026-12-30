@@ -1,0 +1,184 @@
+//! Selects: named enumerations (spec §4.9).
+
+use meloc_core::{MelocDiagnostic, execute_module, parse_module, validate_module};
+use std::collections::BTreeMap;
+
+const PLAYER: &str = r#"doctype: meloc@0.1.0/module
+name: t
+selects:
+  -
+    name: player
+    options:
+      - x
+      - o
+  -
+    name: color
+    options:
+      - x
+      - red
+structures:
+  -
+    name: move
+    properties:
+      -
+        name: by
+        type: player
+inputs:
+  -
+    name: current
+    type: player?
+static:
+  -
+    name: first
+    type: player
+    value: player.x
+  -
+    name: board
+    type: list(player?)
+    value: list(player.x, none, player.o, player.x)
+  -
+    name: opening
+    type: move
+    value: move(player.o)
+"#;
+
+fn run(type_expr: &str, formula: &str, current: Option<&str>) -> Result<String, MelocDiagnostic> {
+    let module = parse_module(&format!(
+        "{PLAYER}output:\n  type: {type_expr}\n  formula: {formula}\n"
+    ))?;
+    let provided = current
+        .map(|raw| ("current".to_string(), raw.to_string()))
+        .into_iter()
+        .collect();
+    execute_module(&module, &provided).map(|r| r.output.unwrap().to_meloc())
+}
+
+#[test]
+fn options_are_values() {
+    for (type_expr, formula, expected) in [
+        ("player", "player.x", "player.x"),
+        ("player?", "current", "none"),
+        (
+            "player",
+            "if current = some then current else first",
+            "player.x",
+        ),
+        ("assertion", "first = player.x", "yes"),
+        ("assertion", "first = player.o", "no"),
+        ("assertion", "first != player.o", "yes"),
+        ("assertion", "first = some", "yes"),
+        // options of different selects are never equal
+        ("assertion", "player.x = color.x", "no"),
+        ("assertion", "player.x = \"x\"", "no"),
+        ("player", "opening.by", "player.o"),
+        ("assertion", "move(player.o) = opening", "yes"),
+        ("number", "board.count-filtered(it = first)", "2"),
+        (
+            "list(player)?",
+            "board.filter(it = some)",
+            "list(player.x, player.o, player.x)",
+        ),
+        ("text", "first.as-text", "\"x\""),
+        ("text", "\"Turn: {player.o}\"", "\"Turn: o\""),
+        (
+            "text",
+            "list(player.x, player.o).join-as-text(\"-\")",
+            "\"x-o\"",
+        ),
+    ] {
+        let result = run(type_expr, formula, None).unwrap_or_else(|err| panic!("{formula}: {err}"));
+        assert_eq!(result, expected, "{formula}");
+    }
+}
+
+#[test]
+fn options_can_be_provided_as_inputs() {
+    assert_eq!(
+        run("player?", "current", Some("player.o")).unwrap(),
+        "player.o"
+    );
+    assert_eq!(run("player?", "current", Some("none")).unwrap(), "none");
+    for raw in ["player.z", "color.x", "\"x\"", "x", "player"] {
+        assert!(run("player?", "current", Some(raw)).is_err(), "{raw}");
+    }
+}
+
+#[test]
+fn incorrect_uses_are_rejected() {
+    for (type_expr, formula, message) in [
+        ("player", "player.z", "available options: x, o"),
+        (
+            "player",
+            "player",
+            "use one of its options, such as 'player.x'",
+        ),
+        (
+            "player",
+            "color.x",
+            "is type [color], but 'player' was expected",
+        ),
+        (
+            "text",
+            "player.x",
+            "is type [player], but 'text' was expected",
+        ),
+        ("text", "first.o", "unknown select property or function 'o'"),
+        ("text", "current.as-text", "which may be none"),
+        ("list(player)", "list(player.x, color.x)", "multi-type list"),
+        ("player", "player.x()", "has no option"),
+    ] {
+        let err = run(type_expr, formula, None).unwrap_err().to_string();
+        assert!(err.contains(message), "{formula}: {err}");
+    }
+}
+
+#[test]
+fn incorrect_declarations_are_rejected() {
+    let is_valid = |selects: &str, rest: &str| {
+        parse_module(&format!(
+            "doctype: meloc@0.1.0/module\nname: t\nselects:\n{selects}{rest}"
+        ))
+        .and_then(|module| validate_module(&module))
+        .is_ok()
+    };
+    let select = |name: &str, option: &str| {
+        format!("  -\n    name: {name}\n    options:\n      - {option}\n")
+    };
+    assert!(is_valid(&select("player", "x"), ""));
+    for (name, option) in [
+        ("Player", "x"),
+        ("list", "x"),
+        ("number", "x"),
+        ("some", "x"),
+        ("player", "X"),
+        ("player", "none"),
+        ("player", "x\n      - x"),
+    ] {
+        assert!(!is_valid(&select(name, option), ""), "{name}: {option}");
+    }
+    let twice = select("player", "x").repeat(2);
+    assert!(!is_valid(&twice, ""));
+    assert!(!is_valid("  -\n    name: player\n", ""));
+    assert!(!is_valid("  -\n    name: player\n    options: x\n", ""));
+    for rest in [
+        "static:\n  -\n    name: player\n    type: number\n    value: 1\n",
+        "inputs:\n  -\n    name: player\n    type: number\n",
+        "derived:\n  -\n    name: player\n    type: number\n    formula: 1\n",
+        "structures:\n  -\n    name: player\n    properties:\n      -\n        name: a\n        type: number\n",
+        "inputs:\n  -\n    name: a\n    type: player\n    rules:\n      count: 1\n",
+        "inputs:\n  -\n    name: a\n    type: other\n",
+    ] {
+        assert!(!is_valid(&select("player", "x"), rest), "{rest}");
+    }
+}
+
+#[test]
+fn selects_are_exposed_by_the_library() {
+    let module = parse_module(&format!(
+        "{PLAYER}output:\n  type: player\n  formula: first\n"
+    ))
+    .unwrap();
+    assert_eq!(module.selects[0].options, ["x", "o"]);
+    let result = execute_module(&module, &BTreeMap::new()).unwrap();
+    assert_eq!(result.statics["first"].to_meloc(), "player.x");
+}

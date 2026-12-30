@@ -58,7 +58,8 @@ pub fn execute_module(
     let mut deriveds: BTreeMap<String, RuntimeValue> = BTreeMap::new();
     for derived in &module.derived {
         let mut ctx =
-            EvalContext::with_statics(resolved.clone(), statics.clone(), structures.clone());
+            EvalContext::with_statics(resolved.clone(), statics.clone(), structures.clone())
+                .with_selects(&module.selects);
         ctx.deriveds = deriveds.clone();
         let value = evaluate_formula(&derived.formula, &ctx)?;
         if !crate::validation::value_matches_type(&value, &derived.type_expr) {
@@ -81,7 +82,8 @@ pub fn execute_module(
 
     let output = if let Some(output) = &module.output {
         let mut ctx =
-            EvalContext::with_statics(resolved.clone(), statics.clone(), structures.clone());
+            EvalContext::with_statics(resolved.clone(), statics.clone(), structures.clone())
+                .with_selects(&module.selects);
         ctx.deriveds = deriveds.clone();
         let value = evaluate_formula(&output.formula, &ctx)?;
         if !crate::validation::value_matches_type(&value, &output.type_expr) {
@@ -137,7 +139,7 @@ fn parse_input_value(
             err.message
         ))
     };
-    let mut env = TypeEnv::new(structures);
+    let mut env = TypeEnv::new(structures, &module.selects);
     for property in &module.statics {
         env.declare(&property.name, &property.type_expr);
     }
@@ -147,6 +149,7 @@ fn parse_input_value(
             "value '{raw}' is type [{actual}], but '{type_expr}' was expected"
         )));
     }
-    let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone(), structures.clone());
+    let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone(), structures.clone())
+        .with_selects(&module.selects);
     evaluate_formula(raw, &ctx).map_err(invalid)
 }

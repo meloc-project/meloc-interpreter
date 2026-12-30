@@ -3,10 +3,11 @@
 //! Determines the type of a formula without evaluating it, from the declared
 //! types and the signatures in the native registry (`crate::native::NATIVES`).
 
+use super::evaluator::selects_by_name;
 use super::parser::{BinOp, Expr, parse_formula};
 use crate::error::{MelocDiagnostic, Result};
-use crate::model::Structure;
-use crate::native::{CONSTRUCTOR, NATIVES};
+use crate::model::{Select, Structure};
+use crate::native::{CONSTRUCTOR, NATIVES, SELECT};
 use crate::value::RuntimeValue;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -23,7 +24,8 @@ pub(crate) enum Type {
     Number,
     Text,
     List(Box<Type>),
-    Structure(String),
+    /// A structure or a select, by name.
+    Named(String),
     Optional(Box<Type>),
 }
 
@@ -36,7 +38,7 @@ impl fmt::Display for Type {
             Type::Number => f.write_str("number"),
             Type::Text => f.write_str("text"),
             Type::List(item) => write!(f, "list({item})"),
-            Type::Structure(name) => f.write_str(name),
+            Type::Named(name) => f.write_str(name),
             Type::Optional(inner) => write!(f, "{inner}?"),
         }
     }
@@ -65,7 +67,7 @@ impl Type {
             "number" => Type::Number,
             "text" => Type::Text,
             "T" => item.clone(),
-            name => Type::Structure(name.to_string()),
+            name => Type::Named(name.to_string()),
         }
     }
 
@@ -116,7 +118,8 @@ impl Type {
             RuntimeValue::Assertion(_) => Type::Assertion,
             RuntimeValue::Number(_) => Type::Number,
             RuntimeValue::Text(_) => Type::Text,
-            RuntimeValue::Structure { name, .. } => Type::Structure(name.clone()),
+            RuntimeValue::Structure { name, .. } => Type::Named(name.clone()),
+            RuntimeValue::Option { select, .. } => Type::Named(select.clone()),
             RuntimeValue::List(items) => Type::List(Box::new(unify_all(
                 items.iter().map(Type::of_value).collect::<Option<_>>()?,
             )?)),
@@ -139,14 +142,16 @@ fn unify_all(types: Vec<Type>) -> Option<Type> {
 pub(crate) struct TypeEnv<'a> {
     pub(crate) properties: BTreeMap<String, Type>,
     pub(crate) structures: &'a BTreeMap<String, Structure>,
+    pub(crate) selects: BTreeMap<String, Select>,
     it: Option<Type>,
 }
 
 impl<'a> TypeEnv<'a> {
-    pub(crate) fn new(structures: &'a BTreeMap<String, Structure>) -> Self {
+    pub(crate) fn new(structures: &'a BTreeMap<String, Structure>, selects: &[Select]) -> Self {
         Self {
             properties: BTreeMap::new(),
             structures,
+            selects: selects_by_name(selects),
             it: None,
         }
     }
@@ -185,6 +190,12 @@ fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
             .clone()
             .ok_or_else(|| MelocDiagnostic::invalid_module("'it' is not available here")),
         Expr::Property(name) => {
+            if let Some(select) = env.selects.get(name) {
+                return invalid(format!(
+                    "select '{name}' is not a value; use one of its options, such as '{name}.{}'",
+                    select.options[0]
+                ));
+            }
             env.properties.get(name).cloned().ok_or_else(|| {
                 MelocDiagnostic::invalid_module(format!("unknown property '{name}'"))
             })
@@ -300,6 +311,17 @@ fn presence_hint(expr: &Expr) -> String {
 
 /// Type of `base.name` or `base.name(args)`.
 fn member(base: &Expr, name: &str, args: Option<&Args>, env: &TypeEnv) -> Result<Type> {
+    if let Expr::Property(select) = base
+        && let Some(def) = env.selects.get(select)
+    {
+        if args.is_none() && def.options.iter().any(|option| option == name) {
+            return Ok(Type::Named(select.clone()));
+        }
+        return invalid(format!(
+            "select '{select}' has no option '{name}'; available options: {}",
+            def.options.join(", ")
+        ));
+    }
     let base_type = infer(base, env)?;
     let (type_name, item) = match &base_type {
         Type::None | Type::Some => {
@@ -313,7 +335,8 @@ fn member(base: &Expr, name: &str, args: Option<&Args>, env: &TypeEnv) -> Result
                 presence_hint(base)
             ));
         }
-        Type::Structure(structure) => return structure_property(structure, name, args, env),
+        Type::Named(name) if env.selects.contains_key(name) => (SELECT, None),
+        Type::Named(structure) => return structure_property(structure, name, args, env),
         Type::Assertion => ("assertion", None),
         Type::Number => ("number", None),
         Type::Text => ("text", None),
@@ -478,7 +501,7 @@ fn constructor(name: &str, args: &Args, env: &TypeEnv) -> Result<Type> {
             None => return invalid(format!("{place} is missing")),
         }
     }
-    Ok(Type::Structure(name.to_string()))
+    Ok(Type::Named(name.to_string()))
 }
 
 /// Pairs every parameter with its argument, if given. The parser already

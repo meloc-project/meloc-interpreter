@@ -73,6 +73,13 @@ pub struct Derived {
     pub formula: String,
 }
 
+/// A named enumeration declared in the module's `selects` field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Select {
+    pub name: String,
+    pub options: Vec<String>,
+}
+
 /// A user-defined structure declared in the module's `structures` field.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Structure {
@@ -92,6 +99,7 @@ pub struct Module {
     pub statics: Vec<Static>,
     pub inputs: Vec<Input>,
     pub output: Option<Output>,
+    pub selects: Vec<Select>,
     pub structures: Vec<Structure>,
     pub derived: Vec<Derived>,
 }

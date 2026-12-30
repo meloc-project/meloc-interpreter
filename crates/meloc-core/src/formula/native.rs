@@ -90,6 +90,12 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
                 "unknown list property '{name}'"
             ))),
         },
+        RuntimeValue::Option { select, .. } => match name {
+            "as-text" => Ok(RuntimeValue::Text(base.to_text())),
+            _ => Err(MelocDiagnostic::invalid_module(format!(
+                "unknown property '{name}' of select '{select}'"
+            ))),
+        },
         RuntimeValue::Assertion(_) => match name {
             "as-text" => Ok(RuntimeValue::Text(base.to_text())),
             _ => Err(MelocDiagnostic::invalid_module(format!(

@@ -36,6 +36,7 @@ const NUMBER: &str = "number";
 const TEXT: &str = "text";
 const LIST: &str = "list";
 const ASSERTION: &str = "assertion";
+pub(crate) const SELECT: &str = "select";
 pub(crate) const STRUCTURE: &str = "structure";
 pub(crate) const CONSTRUCTOR: &str = "constructor";
 
@@ -474,6 +475,14 @@ pub const NATIVES: &[NativeDef] = &[
         example: "yes.as-text",
     },
     NativeDef {
+        type_name: SELECT,
+        name: "as-text",
+        kind: NativeKind::Property,
+        signature: "select.as-text → text",
+        summary: "Name of the option as text.",
+        example: "player.x.as-text",
+    },
+    NativeDef {
         type_name: STRUCTURE,
         name: "values",
         kind: NativeKind::Property,
@@ -486,7 +495,15 @@ pub const NATIVES: &[NativeDef] = &[
 /// Render the full native reference used by `meloc --help`.
 pub fn render_native_help() -> String {
     let mut out = String::from("Native reference (generated from meloc-core):\n");
-    for type_name in [NUMBER, TEXT, LIST, ASSERTION, STRUCTURE, CONSTRUCTOR] {
+    for type_name in [
+        NUMBER,
+        TEXT,
+        LIST,
+        ASSERTION,
+        SELECT,
+        STRUCTURE,
+        CONSTRUCTOR,
+    ] {
         let defs: Vec<&NativeDef> = NATIVES
             .iter()
             .filter(|d| d.type_name == type_name)
