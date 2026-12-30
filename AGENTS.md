@@ -340,7 +340,7 @@ Justification: the type is the only thing that says whether a value may be missi
 - Constructor: `person("world", 4500000000)` uses positional arguments in declaration order; `person(name: "world", age: 45)` uses named arguments with `:`. Positional and named arguments cannot be mixed in the same call.
 - Access: dot access `person.name`, chained access `person.address.city`.
 - Equality: compares by value (structure name and all fields).
-- `.values`: property that returns a list of all property values in declaration order.
+- `.values`: property that returns a list of all property values in declaration order. The names of the native properties of structures are reserved: no structure can declare a property called `values`.
 - Immutability: instances are immutable once built; mutability is defined by where the instance is used (inputs and statics cannot be modified from outside).
 
 #### 18.5. Derived properties
@@ -352,7 +352,6 @@ Justification: the type is the only thing that says whether a value may be missi
 - `structure.values`: property; list of all property values in declaration order.
 - `list.sum`: property; total sum of all items; all items must be numbers.
 - `number.with-thousand-separators`: property; ISO thousand separators (groups of three digits separated by a space); sign and fractional part preserved.
-- `text.with-thousand-separators`: property; parses the text as a number and formats it with ISO thousand separators.
 
 #### 18.7. Text literal escapes in formulas
 Text literals in formulas support `\n` (real newline, U+000A), `\\` (backslash), `\"` (double quote), `\{` and `\}` (literal braces). The escape is parsed by the formula lexer; `to_meloc()` re-escapes them so the output is re-parseable.
@@ -504,7 +503,6 @@ Texts provide the following native properties and functions:
 - `starts-with(text: text) → assertion`: checks if the text starts with the exact specified text. Returns an assertion.
 - `trimmed → text?`: removes leading and trailing whitespace.
 - `uppercase → text`: returns the text in uppercase.
-- `with-thousand-separators → text`: parses the text as a number and formats it with ISO thousand separators (groups of three digits separated by a space); sign and fractional part are preserved.
 
 Text literals in formulas support the escape sequence `\n`, which is interpreted as a real newline character (U+000A) when the formula is evaluated. Backslash, double-quote and braces are escaped as `\\`, `\"`, `\{` and `\}` respectively.
 

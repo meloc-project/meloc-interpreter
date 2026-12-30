@@ -4,6 +4,7 @@ use crate::error::{MelocDiagnostic, Result};
 use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
 use crate::model::{Module, Structure};
+use crate::native::{NATIVES, STRUCTURE};
 use crate::value::RuntimeValue;
 use std::collections::BTreeMap;
 
@@ -203,6 +204,15 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
         let mut property_names = std::collections::BTreeSet::new();
         for prop in &structure.properties {
             validate_safe_name(&prop.name, "structure property name")?;
+            if NATIVES
+                .iter()
+                .any(|d| d.type_name == STRUCTURE && d.name == prop.name)
+            {
+                return Err(MelocDiagnostic::invalid_module(format!(
+                    "structure '{}': property name '{}' is reserved for the native one",
+                    structure.name, prop.name
+                )));
+            }
             if !property_names.insert(prop.name.clone()) {
                 return Err(MelocDiagnostic::invalid_module(format!(
                     "duplicate property name '{}' in structure '{}'",

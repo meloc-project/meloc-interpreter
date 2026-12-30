@@ -36,7 +36,7 @@ const NUMBER: &str = "number";
 const TEXT: &str = "text";
 const LIST: &str = "list";
 const ASSERTION: &str = "assertion";
-const STRUCTURE: &str = "structure";
+pub(crate) const STRUCTURE: &str = "structure";
 pub(crate) const CONSTRUCTOR: &str = "constructor";
 
 /// All natives currently implemented. Keep in sync with `formula.rs`.
@@ -324,14 +324,6 @@ pub const NATIVES: &[NativeDef] = &[
         signature: "text.split(by: text) → list(text?)",
         summary: "List of texts split by a separator.",
         example: "\"a,b\".split(\",\")",
-    },
-    NativeDef {
-        type_name: TEXT,
-        name: "with-thousand-separators",
-        kind: NativeKind::Function,
-        signature: "text.with-thousand-separators → text",
-        summary: "Parses the text as a number and formats it with ISO thousand separators.",
-        example: "\"4500000000\".with-thousand-separators",
     },
     // list: properties
     NativeDef {

@@ -58,14 +58,6 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
                     "text '{s}' cannot be interpreted as assertion; expected 'yes' or 'no'"
                 ))),
             },
-            "with-thousand-separators" => {
-                let n = parse_rational(s).map_err(|_| {
-                    MelocDiagnostic::type_mismatch(format!(
-                        "text '{s}' cannot be interpreted as number for with-thousand-separators"
-                    ))
-                })?;
-                Ok(RuntimeValue::Text(with_thousand_separators(&n)))
-            }
             _ => Err(MelocDiagnostic::invalid_module(format!(
                 "unknown text property '{name}'"
             ))),
@@ -313,14 +305,6 @@ pub(crate) fn call_method(
                     .map(|part| RuntimeValue::Text(part.to_string()).empty_as_none())
                     .collect(),
             ))
-        }
-        (RuntimeValue::Text(s), "with-thousand-separators") => {
-            let n = parse_rational(s).map_err(|_| {
-                MelocDiagnostic::type_mismatch(format!(
-                    "text '{s}' cannot be interpreted as number for with-thousand-separators"
-                ))
-            })?;
-            Ok(RuntimeValue::Text(with_thousand_separators(&n)))
         }
         (RuntimeValue::List(items), "get") => {
             let index = eval_arg(args, "index", 0, ctx)?;

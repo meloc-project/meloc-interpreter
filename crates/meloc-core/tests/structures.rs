@@ -12,7 +12,7 @@ name: hello-person
 
 output:
   type: text
-  formula: "Hello, {greeted.name}! You are ".add(greeted.age.as-text.with-thousand-separators).add(" years old.")
+  formula: "Hello, {greeted.name}! You are ".add(greeted.age.with-thousand-separators).add(" years old.")
 
 derived:
   -
@@ -609,19 +609,16 @@ output:
 }
 
 #[test]
-fn with_thousand_separators_text() {
-    let src = r#"doctype: meloc@0.1.0/module
-name: t
-output:
-    type: text
-    formula: "4500000000".with-thousand-separators
-"#;
-    let m = parse_module(src).unwrap();
-    let result = execute_module(&m, &BTreeMap::new()).unwrap();
-    assert_eq!(
-        result.output,
-        Some(RuntimeValue::Text("4 500 000 000".to_string()))
-    );
+fn native_names_are_reserved_in_structures() {
+    let source = |property: &str| {
+        format!(
+            "doctype: meloc@0.1.0/module\nname: t\noutput:\n  type: number\n  formula: box(5).{property}\nstructures:\n  -\n    name: box\n    properties:\n      -\n        name: {property}\n        type: number\n"
+        )
+    };
+    let err = validate_module(&parse_module(&source("values")).unwrap()).unwrap_err();
+    assert!(err.to_string().contains("'values' is reserved"), "{err}");
+    // natives of other types are available as property names
+    validate_module(&parse_module(&source("count")).unwrap()).unwrap();
 }
 
 #[test]
