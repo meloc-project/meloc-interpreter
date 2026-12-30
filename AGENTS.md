@@ -120,7 +120,7 @@ These examples are not intended to define or limit Meloc’s application scope. 
 - Doctype.
 - Safe names.
 - Value types: assertion, number, text, list, none/some (?) and user-defined structures.
-- Value rules: count (lists/texts), max-value, is-natural, has-decimals (numbers), etc.
+- Value rules: count (lists/texts), max-value, is-integer (numbers), etc.
 - Formula expressions: logic (and/or/not/if/then/else), list constructors (list), property reads (.count), method calls with named arguments (.get(index: number)), and mutable reads and calls (//round, //slice(position: 1)).
 - Native properties: for numbers (.round, .as-text), texts (.trimmed, .as-list) and lists (.count).
 - Native methods: for numbers (.divide(by: number)), texts (.split(by: text)) and lists (.add(item: T)).
@@ -298,7 +298,7 @@ Instances provide the property `values`, which returns a list of all property va
 
 Instances are immutable once built; mutability is defined by where the instance is used (inputs and statics cannot be modified from outside).
 
-> **MVP note:** `structures` is implemented in the interpreter for spec 0.1.0. Rule fields and mutation are not implemented yet.
+> **MVP note:** `structures` is implemented in the interpreter for spec 0.1.0. Mutation is not implemented yet.
 
 ### 17. Module Derived Properties
 
@@ -386,15 +386,13 @@ Some properties, like `derived` and `actions`, allow properties like `inputs` in
 
 ### 8.OLD. Types and Rules
 
-Properties and outputs must always indicate their type using the common field `type`, which evaluates a **type expression**. Along with this field, rules can also be specified. Each rule is a separate field and the list of available rules depends on the type.
+Properties and outputs must always indicate their type using the common field `type`, which evaluates a **type expression**. Along with this field, rules can also be specified in the field `rules`, a non-empty dictionary. The available rules depend on the type. Their values must be literals, and they do not apply to `none`. Rules are parsed with the module and checked whenever a value is produced (`rules.rs`); a value that does not meet them is a `RuleNotMet` error.
 
 Type expressions admit three base types: `assertion`, `number`, and `text`. There is also the type `list`, which can encapsulate a base type or another list. When nesting lists, the deepest level must be a base type. Example: `list(list(text))`.
 
 All values match `some`, which is the opposite to `none` or the absence of a value. All properties must match `some` unless their type is specified to be optional using the optional modifier (`?`). When nesting lists, this modifier can be used at any level. Examples: `number?`, `list(list(assertion?)?)?`.
 
 You can see the detailed behavior and attributes/functions in each type’s section.
-
-The MVP interpreter validates type expressions only: rule fields are specified here but not implemented yet.
 
 ### 9.OLD. Formulas
 
@@ -446,12 +444,11 @@ The base type for numbers is specified with the keyword `number` and admits any 
 
 Numbers are exact rationals: arithmetic never rounds implicitly, and `1.divide(3)` keeps one third as its exact value. Fractions are not number literals; non-terminating decimals are written in canonical repeating form, where `0.3...` means 0.333..., `0.9... = 1`, and `0.09... = 0.1`.
 
-The following rule fields can be added for any number property or output:
+The following rules can be added for any number property or output:
 
-- `is-integer`: indicates that the number cannot have decimals. It is not compatible with `is-natural`. Expects a YAML boolean and the default value is `false`.
-- `is-natural`: indicates that the number cannot have decimals and it must be greater or equal to `1`. It is not compatible with `is-integer`. Expects a YAML boolean and the default value is `false`.
-- `max-value`: indicates the maximum number allowed. If `is-integer` or `is-natural` is present, `max-value` must match that rule. Expects a YAML integer or float and the default value is `none`.
-- `min-value `: indicates the minimum number allowed. It can be used to restrict the number only to positive values. If `is-integer` or `is-natural` is present, `min-value` must match that rule. Expects a YAML integer or float and the default value is `none`.
+- `is-integer`: indicates that the number cannot have decimals. Expects `yes` or `no`.
+- `max-value`: indicates the maximum number allowed. If `is-integer` is `yes`, it must be a whole number. Expects a number.
+- `min-value`: indicates the minimum number allowed. It can be used to restrict the number only to positive values. If `is-integer` is `yes`, it must be a whole number. Expects a number.
 
 Numbers provide the following native properties and functions:
 
@@ -477,11 +474,11 @@ Numbers provide the following native properties and functions:
 
 The base type for texts is specified with the keyword `text` and admits any sequence of UTF-8 characters: `Hello, Meloc! 🍑`. Equality operations are allowed and are performed in the most literal sense, where `"hello" = " hello "` resolves `no`. The empty text is another way to write `none`: `"" = none` resolves `yes`, and only `text?` admits it.
 
-The following rule fields can be added for any number property or output:
+The following rules can be added for any number property or output:
 
-- `count`: indicates that the fixed length of the text must be _n_ characters. It is not compatible with optional values (`text?`), `min-count` and `max-count`. Expects a YAML integer.
-- `max-count`: indicates that the maximum length of the text must be _n_ characters. Expects a YAML integer.
-- `min-count`: indicates that the minimum length of the text must be _n_ characters. Expects a YAML integer.
+- `count`: indicates that the fixed length of the text must be _n_ characters. It is not compatible with `min-count` and `max-count`. Expects a whole number greater than or equal to 1.
+- `max-count`: indicates that the maximum length of the text must be _n_ characters. Expects a whole number greater than or equal to 1.
+- `min-count`: indicates that the minimum length of the text must be _n_ characters. Expects a whole number greater than or equal to 1.
 
 Texts provide the following native properties and functions:
 
@@ -514,11 +511,11 @@ The constructor `repeated-list(value: T, count: number) → list(T)` builds a li
 
 The empty list is another way to write `none`: `list() = none` resolves `yes`, and only `list(T)?` admits it.
 
-The following rule fields can be added for any list property or output:
+The following rules can be added for any list property or output:
 
-- `count`: indicates that the fixed length of the list must be _n_ items. It is not compatible with optional values (`list?`), `min-count` and `max-count`. Expects a YAML integer.
-- `max-count`: indicates that the maximum length of the list must be _n_ items. Expects a YAML integer.
-- `min-count`: indicates that the minimum length of the list must be _n_ items. Expects a YAML integer.
+- `count`: indicates that the fixed length of the list must be _n_ items. It is not compatible with `min-count` and `max-count`. Expects a whole number greater than or equal to 1.
+- `max-count`: indicates that the maximum length of the list must be _n_ items. Expects a whole number greater than or equal to 1.
+- `min-count`: indicates that the minimum length of the list must be _n_ items. Expects a whole number greater than or equal to 1.
 
 Lists provide the following native properties and functions:
 
@@ -619,7 +616,8 @@ name: tic-tac-toe
 data:
   - name: board
     type: list(symbol?)
-    count: 9
+    rules:
+      count: 9
     initial-value: repeated-list(none, 9)
 
 selects:
@@ -636,8 +634,10 @@ actions:
     inputs:
       - name: position
         type: number
-        is-natural: true
-        max-value: 9
+        rules:
+          is-integer: yes
+          min-value: 1
+          max-value: 9
     errors:
       - check: is-game-over
         then: expr "The game is over"

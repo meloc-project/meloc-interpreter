@@ -1,6 +1,6 @@
 //! Validation for Meloc modules (MVP scope).
 
-use crate::error::{MelocDiagnostic, Result};
+use crate::error::{DiagnosticKind, MelocDiagnostic, Result};
 use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
 use crate::model::{Module, Structure};
@@ -52,7 +52,10 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
         )?;
         env.declare(&property.name, &property.type_expr);
         let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone(), structures.clone());
-        let value = evaluate_formula(&property.value, &ctx).map_err(|_| {
+        let value = evaluate_formula(&property.value, &ctx).map_err(|err| {
+            if err.kind == DiagnosticKind::RuleNotMet {
+                return err;
+            }
             MelocDiagnostic::invalid_module(format!(
                 "static '{}': invalid value formula '{}'",
                 property.name, property.value
@@ -65,6 +68,9 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
                 property.name, property.value, property.type_expr
             )));
         }
+        property
+            .rules
+            .check(&format!("static '{}'", property.name), &value)?;
         statics.insert(property.name.clone(), value);
     }
     Ok(statics)

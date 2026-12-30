@@ -33,6 +33,9 @@ pub fn execute_module(
     for input in &module.inputs {
         if let Some(raw) = provided.get(&input.name) {
             let value = parse_input_value(&input.type_expr, raw, module, &statics, &structures)?;
+            input
+                .rules
+                .check(&format!("input '{}'", input.name), &value)?;
             resolved.insert(input.name.clone(), value);
         } else if is_optional_type(&input.type_expr) {
             resolved.insert(input.name.clone(), RuntimeValue::None);
@@ -68,6 +71,9 @@ pub fn execute_module(
                 derived.type_expr
             )));
         }
+        derived
+            .rules
+            .check(&format!("derived '{}'", derived.name), &value)?;
         deriveds.insert(derived.name.clone(), value);
     }
 
@@ -86,6 +92,7 @@ pub fn execute_module(
                 output.type_expr
             )));
         }
+        output.rules.check("output", &value)?;
         Some(value)
     } else {
         None

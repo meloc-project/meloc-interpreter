@@ -38,6 +38,7 @@ pub enum DiagnosticKind {
     UnknownInput,
     InvalidInput,
     TypeMismatch,
+    RuleNotMet,
     NestedText,
 }
 
@@ -82,6 +83,10 @@ impl MelocDiagnostic {
         Self::new(DiagnosticKind::TypeMismatch, message)
     }
 
+    pub fn rule_not_met(message: impl Into<String>) -> Self {
+        Self::new(DiagnosticKind::RuleNotMet, message)
+    }
+
     pub fn nested_text(message: impl Into<String>) -> Self {
         Self::new(DiagnosticKind::NestedText, message)
     }
@@ -114,6 +119,7 @@ impl fmt::Display for MelocDiagnostic {
             DiagnosticKind::UnknownInput => write!(f, "Unknown input '{}'", self.message)?,
             DiagnosticKind::InvalidInput => write!(f, "Invalid input: {}", self.message)?,
             DiagnosticKind::TypeMismatch => write!(f, "Type mismatch: {}", self.message)?,
+            DiagnosticKind::RuleNotMet => write!(f, "Rule not met: {}", self.message)?,
             DiagnosticKind::NestedText => write!(f, "Nested text parse error: {}", self.message)?,
         }
         if let Some(span) = &self.span {

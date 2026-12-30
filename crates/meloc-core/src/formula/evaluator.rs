@@ -171,6 +171,10 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
                         prop.type_expr
                     )));
                 }
+                prop.rules.check(
+                    &format!("structure '{name}': property '{}'", prop.name),
+                    &value,
+                )?;
                 fields.push((prop.name.clone(), value));
             }
             Ok(RuntimeValue::Structure {

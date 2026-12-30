@@ -1,11 +1,14 @@
 //! Internal representation of a Meloc module (MVP scope).
 
+use crate::rules::Rules;
+
 /// A single module input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Input {
     pub name: String,
     /// Raw type expression as written in the document.
     pub type_expr: String,
+    pub rules: Rules,
 }
 
 /// Access rule for static properties.
@@ -32,6 +35,7 @@ pub struct Static {
     pub name: String,
     /// Raw type expression as written in the document.
     pub type_expr: String,
+    pub rules: Rules,
     pub access: StaticAccess,
     /// Raw formula expression used to compute the static value.
     pub value: String,
@@ -42,6 +46,7 @@ pub struct Static {
 pub struct Output {
     /// Raw type expression as written in the document.
     pub type_expr: String,
+    pub rules: Rules,
     /// Raw formula expression producing the output.
     pub formula: String,
 }
@@ -52,6 +57,7 @@ pub struct StructureProperty {
     pub name: String,
     /// Raw type expression as written in the document.
     pub type_expr: String,
+    pub rules: Rules,
     pub access: StaticAccess,
 }
 
@@ -61,6 +67,7 @@ pub struct Derived {
     pub name: String,
     /// Raw type expression as written in the document.
     pub type_expr: String,
+    pub rules: Rules,
     /// Raw formula expression producing the derived value.
     pub formula: String,
 }

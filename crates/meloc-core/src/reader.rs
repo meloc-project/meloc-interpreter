@@ -4,6 +4,7 @@ use crate::error::{MelocDiagnostic, Result};
 use crate::model::{
     Derived, Input, Module, Output, Static, StaticAccess, Structure, StructureProperty,
 };
+use crate::rules::Rules;
 use nested_text::{Top, Value, loads};
 
 fn invalid(message: impl Into<String>) -> MelocDiagnostic {
@@ -26,7 +27,19 @@ fn required_text(pairs: &[(String, Value)], key: &str) -> Result<String> {
         .and_then(|v| as_text(v, key))
 }
 
+/// Reads the fields of a `rules` block without interpreting them.
+fn parse_rule_fields(value: &Value, field: &str) -> Result<Vec<(String, String)>> {
+    value
+        .as_dict()
+        .filter(|pairs| !pairs.is_empty())
+        .ok_or_else(|| invalid(format!("field '{field}' must be a non-empty dictionary")))?
+        .iter()
+        .map(|(name, value)| Ok((name.clone(), as_text(value, &format!("{field}.{name}"))?)))
+        .collect()
+}
+
 fn parse_input(pairs: &[(String, Value)]) -> Result<Input> {
+    let mut rules = Vec::new();
     let mut name = None;
     let mut type_expr = None;
 
@@ -34,6 +47,7 @@ fn parse_input(pairs: &[(String, Value)]) -> Result<Input> {
         match key.as_str() {
             "name" => name = Some(as_text(value, "input.name")?),
             "type" => type_expr = Some(as_text(value, "input.type")?),
+            "rules" => rules = parse_rule_fields(value, "input.rules")?,
             "default-value" => {
                 return Err(invalid(
                     "'default-value' does not exist: an omitted optional input is none; \
@@ -44,13 +58,18 @@ fn parse_input(pairs: &[(String, Value)]) -> Result<Input> {
         }
     }
 
+    let name = name.ok_or_else(|| invalid("missing required field 'input.name'"))?;
+    let type_expr = type_expr.ok_or_else(|| invalid("missing required field 'input.type'"))?;
+    let place = format!("input '{name}'");
     Ok(Input {
-        name: name.ok_or_else(|| invalid("missing required field 'input.name'"))?,
-        type_expr: type_expr.ok_or_else(|| invalid("missing required field 'input.type'"))?,
+        name,
+        rules: Rules::parse(&place, &type_expr, &rules)?,
+        type_expr,
     })
 }
 
 fn parse_static(pairs: &[(String, Value)]) -> Result<Static> {
+    let mut rules = Vec::new();
     let mut name = None;
     let mut type_expr = None;
     let mut access = StaticAccess::Open;
@@ -60,6 +79,7 @@ fn parse_static(pairs: &[(String, Value)]) -> Result<Static> {
         match key.as_str() {
             "name" => name = Some(as_text(value, "static.name")?),
             "type" => type_expr = Some(as_text(value, "static.type")?),
+            "rules" => rules = parse_rule_fields(value, "static.rules")?,
             "access" => {
                 let access_str = as_text(value, "static.access")?;
                 access = match access_str.as_str() {
@@ -77,33 +97,42 @@ fn parse_static(pairs: &[(String, Value)]) -> Result<Static> {
         }
     }
 
+    let name = name.ok_or_else(|| invalid("missing required field 'static.name'"))?;
+    let type_expr = type_expr.ok_or_else(|| invalid("missing required field 'static.type'"))?;
+    let place = format!("static '{name}'");
     Ok(Static {
-        name: name.ok_or_else(|| invalid("missing required field 'static.name'"))?,
-        type_expr: type_expr.ok_or_else(|| invalid("missing required field 'static.type'"))?,
+        name,
+        rules: Rules::parse(&place, &type_expr, &rules)?,
+        type_expr,
         access,
         value: value_str.ok_or_else(|| invalid("missing required field 'static.value'"))?,
     })
 }
 
 fn parse_output(pairs: &[(String, Value)]) -> Result<Output> {
+    let mut rules = Vec::new();
     let mut type_expr = None;
     let mut formula = None;
 
     for (key, value) in pairs {
         match key.as_str() {
             "type" => type_expr = Some(as_text(value, "output.type")?),
+            "rules" => rules = parse_rule_fields(value, "output.rules")?,
             "formula" => formula = Some(as_text(value, "output.formula")?),
             other => return Err(invalid(format!("unexpected field '{other}' in output"))),
         }
     }
 
+    let type_expr = type_expr.ok_or_else(|| invalid("missing required field 'output.type'"))?;
     Ok(Output {
-        type_expr: type_expr.ok_or_else(|| invalid("missing required field 'output.type'"))?,
+        rules: Rules::parse("output", &type_expr, &rules)?,
+        type_expr,
         formula: formula.ok_or_else(|| invalid("missing required field 'output.formula'"))?,
     })
 }
 
 fn parse_structure_property(pairs: &[(String, Value)]) -> Result<StructureProperty> {
+    let mut rules = Vec::new();
     let mut name = None;
     let mut type_expr = None;
     let mut access = StaticAccess::Open;
@@ -112,6 +141,7 @@ fn parse_structure_property(pairs: &[(String, Value)]) -> Result<StructureProper
         match key.as_str() {
             "name" => name = Some(as_text(value, "structure.property.name")?),
             "type" => type_expr = Some(as_text(value, "structure.property.type")?),
+            "rules" => rules = parse_rule_fields(value, "structure.property.rules")?,
             "access" => {
                 let access_str = as_text(value, "structure.property.access")?;
                 access = match access_str.as_str() {
@@ -132,10 +162,14 @@ fn parse_structure_property(pairs: &[(String, Value)]) -> Result<StructureProper
         }
     }
 
+    let name = name.ok_or_else(|| invalid("missing required field 'structure.property.name'"))?;
+    let type_expr =
+        type_expr.ok_or_else(|| invalid("missing required field 'structure.property.type'"))?;
+    let place = format!("structure property '{name}'");
     Ok(StructureProperty {
-        name: name.ok_or_else(|| invalid("missing required field 'structure.property.name'"))?,
-        type_expr: type_expr
-            .ok_or_else(|| invalid("missing required field 'structure.property.type'"))?,
+        name,
+        rules: Rules::parse(&place, &type_expr, &rules)?,
+        type_expr,
         access,
     })
 }
@@ -169,6 +203,7 @@ fn parse_structure(pairs: &[(String, Value)]) -> Result<Structure> {
 }
 
 fn parse_derived(pairs: &[(String, Value)]) -> Result<Derived> {
+    let mut rules = Vec::new();
     let mut name = None;
     let mut type_expr = None;
     let mut formula = None;
@@ -177,14 +212,19 @@ fn parse_derived(pairs: &[(String, Value)]) -> Result<Derived> {
         match key.as_str() {
             "name" => name = Some(as_text(value, "derived.name")?),
             "type" => type_expr = Some(as_text(value, "derived.type")?),
+            "rules" => rules = parse_rule_fields(value, "derived.rules")?,
             "formula" => formula = Some(as_text(value, "derived.formula")?),
             other => return Err(invalid(format!("unexpected field '{other}' in derived"))),
         }
     }
 
+    let name = name.ok_or_else(|| invalid("missing required field 'derived.name'"))?;
+    let type_expr = type_expr.ok_or_else(|| invalid("missing required field 'derived.type'"))?;
+    let place = format!("derived '{name}'");
     Ok(Derived {
-        name: name.ok_or_else(|| invalid("missing required field 'derived.name'"))?,
-        type_expr: type_expr.ok_or_else(|| invalid("missing required field 'derived.type'"))?,
+        name,
+        rules: Rules::parse(&place, &type_expr, &rules)?,
+        type_expr,
         formula: formula.ok_or_else(|| invalid("missing required field 'derived.formula'"))?,
     })
 }
