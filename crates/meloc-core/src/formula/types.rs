@@ -193,6 +193,9 @@ pub(crate) struct TypeEnv<'a> {
     pub(crate) structures: &'a BTreeMap<String, Structure>,
     pub(crate) selects: BTreeMap<String, Select>,
     it: Option<Type>,
+    /// What is known about the properties already checked with `= some`, by
+    /// their full name: `phone`, `it` or `it.note`.
+    checked: BTreeMap<String, Type>,
 }
 
 impl<'a> TypeEnv<'a> {
@@ -202,6 +205,7 @@ impl<'a> TypeEnv<'a> {
             structures,
             selects: selects_by_name(selects),
             it: None,
+            checked: BTreeMap::new(),
         }
     }
 
@@ -210,26 +214,52 @@ impl<'a> TypeEnv<'a> {
             .insert(name.to_string(), Type::parse(type_expr));
     }
 
-    /// The type of a property, or of `it`.
-    fn checkable(&mut self, name: &str) -> Option<&mut Type> {
-        if name == "it" {
-            self.it.as_mut()
-        } else {
-            self.properties.get_mut(name)
-        }
+    /// The scope of an it expression. Its `it` is another value, so nothing
+    /// that was known about the outer one is valid.
+    fn with_it(&self, item: Type) -> Self {
+        let mut env = self.clone();
+        env.checked
+            .retain(|name, _| name != "it" && !name.starts_with("it."));
+        env.it = Some(item);
+        env
     }
 
     /// What can be seen where `cond` is `yes` (spec §6.8).
     fn narrowed(&self, cond: &Expr) -> Self {
         let mut env = self.clone();
-        for name in presence_checks(cond) {
-            if let Some(checked) = env.checkable(name)
-                && let Type::Optional(inner) = checked
-            {
-                *checked = (**inner).clone();
+        for property in presence_checks(cond) {
+            if let Some((name, Type::Optional(inner))) = checkable(property, &env) {
+                env.checked.insert(name, *inner);
             }
         }
         env
+    }
+}
+
+/// The full name and type of an expression whose type can be narrowed: a
+/// property, `it`, or a property of a structure read from one of them.
+fn checkable(expr: &Expr, env: &TypeEnv) -> Option<(String, Type)> {
+    let name = match expr {
+        Expr::Property(name) => name.clone(),
+        Expr::PropertyAccess { base, name } => {
+            let (base, Type::Named(structure)) = checkable(base, env)? else {
+                return None;
+            };
+            let properties = &env.structures.get(&structure)?.properties;
+            properties.iter().find(|p| p.name == *name)?;
+            format!("{base}.{name}")
+        }
+        _ => return None,
+    };
+    Some((name, infer(expr, env).ok()?))
+}
+
+/// The full name of a property, as `checkable` writes it.
+fn full_name(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Property(name) => Some(name.clone()),
+        Expr::PropertyAccess { base, name } => Some(format!("{}.{name}", full_name(base)?)),
+        _ => None,
     }
 }
 
@@ -243,6 +273,9 @@ fn invalid<T>(code: ErrorCode, message: impl Into<String>) -> Result<T> {
 }
 
 fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
+    if let Some(known) = full_name(expr).and_then(|name| env.checked.get(&name)) {
+        return Ok(known.clone());
+    }
     match expr {
         Expr::Literal(RuntimeValue::Text(text)) if text.is_empty() => Ok(Type::None),
         Expr::InterpolatedText(parts) => {
@@ -312,11 +345,10 @@ fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
             let then_env = env.narrowed(cond);
             let mut else_env = env.clone();
             // with more conditions, any of them could be the one that failed
-            if let Some(name) = presence_check(cond)
-                && let Some(checked) = else_env.checkable(name)
-                && matches!(checked, Type::Optional(_))
+            if let Some(property) = presence_check(cond)
+                && let Some((name, Type::Optional(_))) = checkable(property, env)
             {
-                *checked = Type::None;
+                else_env.checked.insert(name, Type::None);
             }
             let then_type = infer(then_branch, &then_env)?;
             let else_type = infer(else_branch, &else_env)?;
@@ -363,7 +395,7 @@ fn expect(expected: &Type, expr: &Expr, place: &str, env: &TypeEnv) -> Result<()
         return Ok(());
     }
     let hint = match &actual {
-        Type::Optional(inner) if expected.accepts(inner) => presence_hint(expr),
+        Type::Optional(inner) if expected.accepts(inner) => presence_hint(expr, env),
         _ => String::new(),
     };
     invalid(
@@ -374,7 +406,7 @@ fn expect(expected: &Type, expr: &Expr, place: &str, env: &TypeEnv) -> Result<()
 
 /// The properties that must hold a value for a condition to be `yes`: those
 /// written as `property = some`, alone or joined by `and`.
-fn presence_checks(cond: &Expr) -> Vec<&str> {
+fn presence_checks(cond: &Expr) -> Vec<&Expr> {
     match cond {
         Expr::Binary {
             op: BinOp::And,
@@ -386,31 +418,33 @@ fn presence_checks(cond: &Expr) -> Vec<&str> {
 }
 
 /// The property checked by a condition written exactly as `property = some`.
-fn presence_check(cond: &Expr) -> Option<&str> {
+/// Only `checkable` knows whether it is really a property.
+fn presence_check(cond: &Expr) -> Option<&Expr> {
     match cond {
         Expr::Binary {
             op: BinOp::Equals,
             left,
             right,
         } => match (&**left, &**right) {
-            (Expr::Property(name), Expr::Literal(RuntimeValue::Some)) => Some(name),
+            (checked, Expr::Literal(RuntimeValue::Some)) => Some(checked),
             _ => None,
         },
         _ => None,
     }
 }
 
-fn presence_hint(expr: &Expr) -> String {
+fn presence_hint(expr: &Expr, env: &TypeEnv) -> String {
     match expr {
         Expr::Property(name) if name == "it" => {
             "; remove empty items first with 'filter(it = some)'".to_string()
         }
-        Expr::Property(name) => {
-            format!("; check it first with 'if {name} = some then ... else ...'")
-        }
-        _ => {
-            "; declare it as a derived property and check it first with 'if ... = some'".to_string()
-        }
+        _ => match checkable(expr, env) {
+            Some((name, _)) => {
+                format!("; check it first with 'if {name} = some then ... else ...'")
+            }
+            None => "; declare it as a derived property and check it first with 'if ... = some'"
+                .to_string(),
+        },
     }
 }
 
@@ -443,7 +477,7 @@ fn member(base: &Expr, name: &str, args: Option<&Args>, env: &TypeEnv) -> Result
                 ErrorCode::TypePossiblyNone,
                 format!(
                     "'{name}' is not available on [{base_type}], which may be none{}",
-                    presence_hint(base)
+                    presence_hint(base, env)
                 ),
             );
         }
@@ -589,8 +623,7 @@ fn it_call(
             format!("{what} requires exactly one it expression"),
         );
     };
-    let mut it_env = env.clone();
-    it_env.it = Some(item.clone());
+    let it_env = env.with_it(item.clone());
     if name == "transform" {
         return match infer(body, &it_env)? {
             Type::Some => invalid(ErrorCode::TypeNotAValue, "'some' is not a concrete value"),
@@ -599,7 +632,12 @@ fn it_call(
     }
     expect(&Type::Assertion, body, what, &it_env)?;
     let item = match item {
-        Type::Optional(inner) if name == "filter" && presence_checks(body).contains(&"it") => {
+        Type::Optional(inner)
+            if name == "filter"
+                && presence_checks(body)
+                    .iter()
+                    .any(|checked| matches!(checked, Expr::Property(name) if name == "it")) =>
+        {
             *inner
         }
         item => item,

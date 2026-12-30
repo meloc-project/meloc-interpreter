@@ -496,3 +496,139 @@ fn presence_checks_can_be_joined_with_and() {
         );
     }
 }
+
+const ORDER: &str = r#"doctype: meloc@0.1.0/module
+name: t
+
+structures:
+  -
+    name: owner
+    properties:
+      -
+        name: phone
+        type: text?
+  -
+    name: item
+    properties:
+      -
+        name: name
+        type: text
+      -
+        name: note
+        type: text?
+      -
+        name: owner
+        type: owner?
+
+static:
+  -
+    name: pen
+    type: item
+    value: item("Pen", "blue", owner("555"))
+  -
+    name: gift
+    type: item?
+    value: item("Cap")
+  -
+    name: items
+    type: list(item)
+    value: list(pen, item("Cap"))
+  -
+    name: gifts
+    type: list(item?)
+    value: list(pen, none, item("Cap"))
+
+"#;
+
+fn order(type_expr: &str, formula: &str) -> Result<String, String> {
+    let source = format!("{ORDER}output:\n  type: {type_expr}\n  formula: {formula}\n");
+    let module = parse_module(&source).map_err(|err| err.to_string())?;
+    execute_module(&module, &BTreeMap::new())
+        .map(|result| result.output.unwrap().to_text())
+        .map_err(|err| err.to_string())
+}
+
+#[test]
+fn optional_properties_of_structures_can_be_checked() {
+    for (type_expr, formula, expected) in [
+        (
+            "number",
+            "if pen.note = some then pen.note.count else 0",
+            "4",
+        ),
+        (
+            "list(text)",
+            "items.transform(if it.note = some then \"{it.name} ({it.note})\" else it.name)",
+            "list(Pen (blue), Cap)",
+        ),
+        (
+            "list(number)",
+            "items.transform(if it.note = some and it.note.count > 2 then it.note.count else 0)",
+            "list(4, 0)",
+        ),
+        // each level is checked before reading the next one
+        (
+            "number",
+            "if pen.owner = some and pen.owner.phone = some then pen.owner.phone.count else 0",
+            "3",
+        ),
+        ("text", "if gift = some then gift.name else \"-\"", "Cap"),
+        (
+            "list(text)",
+            "gifts.transform(if it = some and it.note = some then it.note else \"-\")",
+            "list(blue, -, -)",
+        ),
+        // an inner `it` does not lose what is known about other properties
+        (
+            "list(number)",
+            "if pen.note = some then items.transform(pen.note.count) else list(0)",
+            "list(4, 4)",
+        ),
+    ] {
+        assert_eq!(
+            order(type_expr, formula).as_deref(),
+            Ok(expected),
+            "{formula}"
+        );
+    }
+}
+
+#[test]
+fn other_checks_of_structures_do_not_narrow() {
+    for (type_expr, formula) in [
+        ("number", "pen.note.count"),
+        ("number", "if pen.note != none then pen.note.count else 0"),
+        ("number", "if pen.note = some then 0 else pen.note.count"),
+        // the check belongs to another value
+        ("number", "if gift = some then pen.note.count else 0"),
+        (
+            "number",
+            "if pen.note = some then items.get(1).note.count else 0",
+        ),
+        (
+            "number",
+            "if items.get(1).note = some then items.get(1).note.count else 0",
+        ),
+        (
+            "list(list(number))",
+            "items.transform(if it.note = some then items.transform(it.note.count) else list(0))",
+        ),
+        // attributes are not properties
+        (
+            "number",
+            "if pen.name.trimmed = some then pen.name.trimmed.count else 0",
+        ),
+        // the optional structure itself has not been checked
+        ("number", "if pen.owner.phone = some then 1 else 0"),
+        // `filter` only changes the type of its own items
+        (
+            "list(number)?",
+            "if items.filter(it.note = some) = some then items.filter(it.note = some).transform(it.note.count) else none",
+        ),
+    ] {
+        let result = order(type_expr, formula);
+        assert!(result.is_err(), "{formula}: {result:?}");
+    }
+    let error = order("number", "pen.note.count").unwrap_err();
+    assert!(error.contains("if pen.note = some then"), "{error}");
+}
