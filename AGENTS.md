@@ -407,6 +407,7 @@ The spec allows interpreters to limit the size of values (section 6.8). These ar
 - Lists: 1 000 000 items, including the nested ones.
 - Texts: 10 000 000 bytes.
 - Numbers: about 300 000 decimal digits.
+- Decimals of a number converted into text or returned in the output: 300 000, and 10 000 that repeat. A number with more, such as `1.divide(1000000007)`, can still be used in calculations (`check_writable`).
 
 They apply to the results of native properties, functions, and interpolation (`within_limits` in `formula/native.rs`). Without them, a few steps of `accumulate` that double a value would exhaust the memory.
 

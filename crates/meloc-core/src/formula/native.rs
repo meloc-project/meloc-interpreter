@@ -1,7 +1,7 @@
 //! Native properties, functions and helpers.
 
 use crate::error::{ErrorCode, MelocDiagnostic, Result};
-use crate::value::RuntimeValue;
+use crate::value::{RuntimeValue, decimals};
 use num_rational::BigRational;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -18,12 +18,16 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
             "round" => Ok(RuntimeValue::Number(n.round())),
             "round-down" => Ok(RuntimeValue::Number(n.floor())),
             "round-up" => Ok(RuntimeValue::Number(n.ceil())),
-            "as-text" => Ok(RuntimeValue::Text(
-                RuntimeValue::Number(n.clone()).to_text(),
-            )),
+            "as-text" => {
+                check_writable(base)?;
+                Ok(RuntimeValue::Text(base.to_text()))
+            }
             "is-even" => Ok(RuntimeValue::Assertion(n.clone() % rat(2) == rat(0))),
             "is-odd" => Ok(RuntimeValue::Assertion(n.clone() % rat(2) != rat(0))),
-            "with-thousand-separators" => Ok(RuntimeValue::Text(with_thousand_separators(n))),
+            "with-thousand-separators" => {
+                check_writable(base)?;
+                Ok(RuntimeValue::Text(with_thousand_separators(n)))
+            }
             _ => Err(MelocDiagnostic::new(
                 ErrorCode::TypeUnknownMember,
                 format!("unknown number property '{name}'"),
@@ -699,6 +703,21 @@ fn check_number(n: &BigRational) -> Result<()> {
     check_digits(n.numer().bits().max(n.denom().bits()))
 }
 
+/// Rejects the values with a number that has too many decimals to be written,
+/// such as `1.divide(1000000007)`. It can still be used in calculations.
+pub(crate) fn check_writable(value: &RuntimeValue) -> Result<()> {
+    match value {
+        RuntimeValue::Number(n) if decimals(n).is_none() => Err(limit_exceeded(
+            "a number is written with at most 300 000 decimals, or 10 000 that repeat; use 'round-to' first",
+        )),
+        RuntimeValue::List(items) => items.iter().try_for_each(check_writable),
+        RuntimeValue::Structure { fields, .. } => fields
+            .iter()
+            .try_for_each(|(_, value)| check_writable(value)),
+        _ => Ok(()),
+    }
+}
+
 fn check_text(bytes: usize) -> Result<()> {
     if bytes > MAX_TEXT_BYTES {
         return Err(limit_exceeded("a text has at most 10 000 000 bytes"));
@@ -819,7 +838,10 @@ fn join_items(items: &[RuntimeValue], separator: &str) -> Result<String> {
                 ));
             }
             RuntimeValue::List(items) => result.push_str(&join_items(items, "")?),
-            other => result.push_str(&other.to_text()),
+            other => {
+                check_writable(other)?;
+                result.push_str(&other.to_text());
+            }
         }
         check_text(result.len())?;
     }

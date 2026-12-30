@@ -1,8 +1,8 @@
 //! Runtime values used during execution.
 
+use num_bigint::BigInt;
 use num_rational::BigRational;
-use num_traits::{Signed, ToPrimitive, Zero};
-use std::collections::HashMap;
+use num_traits::{One, Signed, ToPrimitive, Zero};
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -46,7 +46,7 @@ impl RuntimeValue {
                     "no".to_string()
                 }
             }
-            RuntimeValue::Number(n) => rational_to_text(n),
+            RuntimeValue::Number(n) => number_to_text(n),
             RuntimeValue::Text(s) => {
                 let escaped = s
                     .replace('\\', "\\\\")
@@ -97,39 +97,88 @@ impl fmt::Display for RuntimeValue {
     }
 }
 
-/// Format a rational using Meloc number syntax: terminating decimals are
-/// exact; non-terminating decimals use the canonical repeating form `0.3...`.
-fn rational_to_text(n: &BigRational) -> String {
+/// Most decimals that a number is written with, before the ones that repeat.
+const MAX_DECIMALS: usize = 300_000;
+
+/// Most decimals that can repeat. Looking for them is slow, so it is lower.
+const MAX_REPEATING: usize = 10_000;
+
+/// Writes a number in Meloc syntax: terminating decimals are exact, and
+/// non-terminating ones use the canonical repeating form `0.3...`. A number
+/// with too many decimals is written as the division that calculates it.
+fn number_to_text(n: &BigRational) -> String {
     let sign = if n.numer().is_negative() { "-" } else { "" };
     let numerator = n.numer().abs();
-    let denominator = n.denom().abs();
-
-    let integer = &numerator / &denominator;
-    let mut remainder = &numerator % &denominator;
-    if remainder.is_zero() {
-        return format!("{sign}{integer}");
-    }
-
-    let mut digits = String::new();
-    let mut seen: HashMap<num_bigint::BigInt, usize> = HashMap::new();
-    let (non_repeating, repeating) = loop {
-        if remainder.is_zero() {
-            break (digits.as_str(), "");
-        }
-        if let Some(&start) = seen.get(&remainder) {
-            let (a, b) = digits.split_at(start);
-            break (a, b);
-        }
-        seen.insert(remainder.clone(), digits.len());
-        remainder *= num_bigint::BigInt::from(10);
-        let digit = (&remainder / &denominator).to_u8().unwrap();
-        digits.push(char::from(b'0' + digit));
-        remainder %= &denominator;
+    let Some((fixed, repeating)) = decimals(n) else {
+        return if sign.is_empty() {
+            format!("{numerator}.divide({})", n.denom())
+        } else {
+            format!("(-{numerator}).divide({})", n.denom())
+        };
     };
-
-    if repeating.is_empty() {
-        format!("{sign}{integer}.{non_repeating}")
-    } else {
-        format!("{sign}{integer}.{non_repeating}{repeating}...")
+    let places = fixed + repeating;
+    if places == 0 {
+        return format!("{sign}{numerator}");
     }
+    // all the digits, with at least one before the point
+    let digits = (numerator * power_of_ten(places) / n.denom()).to_string();
+    let zeros = "0".repeat((places + 1).saturating_sub(digits.len()));
+    let digits = zeros + &digits;
+    let (whole, decimals) = digits.split_at(digits.len() - places);
+    let end = if repeating > 0 { "..." } else { "" };
+    format!("{sign}{whole}.{decimals}{end}")
+}
+
+/// How many decimals a number has before the ones that repeat, and how many
+/// repeat. `None` when there are too many of any of them.
+pub(crate) fn decimals(n: &BigRational) -> Option<(usize, usize)> {
+    let (rest, twos) = without_factor(n.denom(), 2);
+    let (rest, fives) = without_factor(&rest, 5);
+    let fixed = twos.max(fives);
+    if fixed > MAX_DECIMALS {
+        return None;
+    }
+    if rest.is_one() {
+        return Some((fixed, 0));
+    }
+    // The decimals repeat after the first k for which 10^k leaves a remainder
+    // of 1, and 10^k cannot be smaller than the divisor.
+    if rest.bits() > 4 * MAX_REPEATING as u64 {
+        return None;
+    }
+    let repeating = match rest.to_u64() {
+        Some(rest) => {
+            let step = |r: u64| (u128::from(r) * 10 % u128::from(rest)) as u64;
+            std::iter::successors(Some(step(1)), |r| Some(step(*r)))
+                .take(MAX_REPEATING)
+                .position(|r| r == 1)
+        }
+        None => std::iter::successors(Some(BigInt::from(10)), |r| Some(r * 10 % &rest))
+            .take(MAX_REPEATING)
+            .position(|r| r.is_one()),
+    };
+    repeating.map(|position| (fixed, position + 1))
+}
+
+/// Divides `n` by `factor` as many times as possible, and counts them.
+fn without_factor(n: &BigInt, factor: u32) -> (BigInt, usize) {
+    // factor^1, factor^2, factor^4...
+    let mut powers = vec![BigInt::from(factor)];
+    while powers[powers.len() - 1] < *n {
+        let last = &powers[powers.len() - 1];
+        powers.push(last * last);
+    }
+    let mut rest = n.clone();
+    let mut times = 0;
+    for (exponent, power) in powers.iter().enumerate().rev() {
+        if (&rest % power).is_zero() {
+            rest /= power;
+            times += 1 << exponent;
+        }
+    }
+    (rest, times)
+}
+
+fn power_of_ten(exponent: usize) -> BigInt {
+    num_traits::pow(BigInt::from(10), exponent)
 }

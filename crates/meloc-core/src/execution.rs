@@ -2,6 +2,7 @@
 
 use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use crate::formula::evaluator::values_equal;
+use crate::formula::native::check_writable;
 use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
 use crate::model::{Example, Module, StaticAccess, Structure};
@@ -225,6 +226,7 @@ fn calculate(
             ));
         }
         output.rules.check("output", &value)?;
+        check_writable(&value).map_err(|err| err.within("output"))?;
         Some(value)
     } else {
         None
