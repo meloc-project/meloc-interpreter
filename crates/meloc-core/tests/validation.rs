@@ -1,6 +1,6 @@
 use meloc_core::{parse_module, validate_module, validation};
 
-const HELLO: &str = r#"doctype: meloc@0.0.0/module
+const HELLO: &str = r#"doctype: meloc@0.1.0/module
 name: hello
 
 output:
@@ -20,6 +20,15 @@ fn validates_hello() {
 }
 
 #[test]
+fn rejects_other_specification_versions() {
+    for version in ["0.0.0", "0.1.1", "0.2.0", "1.0.0", "0.1.0-alpha"] {
+        let source = format!("doctype: meloc@{version}/module\nname: hello\n");
+        let err = validate_module(&parse_module(&source).unwrap()).unwrap_err();
+        assert!(err.message.contains("only supports 0.1.0"), "{err}");
+    }
+}
+
+#[test]
 fn rejects_bad_doctype() {
     let src = "doctype: meloc@0/module\nname: hello\n";
     let module = parse_module(src).unwrap();
@@ -28,14 +37,14 @@ fn rejects_bad_doctype() {
 
 #[test]
 fn rejects_unsafe_name() {
-    let src = "doctype: meloc@0.0.0/module\nname: Hello\n";
+    let src = "doctype: meloc@0.1.0/module\nname: Hello\n";
     let module = parse_module(src).unwrap();
     assert!(validate_module(&module).is_err());
 }
 
 #[test]
 fn rejects_duplicate_inputs() {
-    let src = r#"doctype: meloc@0.0.0/module
+    let src = r#"doctype: meloc@0.1.0/module
 name: hello
 inputs:
     -
@@ -75,7 +84,7 @@ fn validates_type_expressions() {
 
 #[test]
 fn rejects_reserved_input_name() {
-    let src = r#"doctype: meloc@0.0.0/module
+    let src = r#"doctype: meloc@0.1.0/module
 name: hello
 inputs:
     -
@@ -109,7 +118,7 @@ inputs:
 
 #[test]
 fn output_formula_syntax_is_validated() {
-    let src = r#"doctype: meloc@0.0.0/module
+    let src = r#"doctype: meloc@0.1.0/module
 name: hello
 output:
     type: number
@@ -121,7 +130,7 @@ output:
 
 #[test]
 fn output_formula_not_only_non_empty() {
-    let src = r#"doctype: meloc@0.0.0/module
+    let src = r#"doctype: meloc@0.1.0/module
 name: hello
 output:
     type: number

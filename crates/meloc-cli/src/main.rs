@@ -1,5 +1,7 @@
 use clap::{CommandFactory, FromArgMatches, Parser};
-use meloc_core::{ExecutionResult, RuntimeValue, execute_module, parse_module, render_native_help};
+use meloc_core::{
+    ExecutionResult, RuntimeValue, SPEC_VERSION, execute_module, parse_module, render_native_help,
+};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
@@ -13,6 +15,7 @@ is not implemented yet.
 
 const FILE_LONG_HELP: &str = r#"
 Path to a `.meloc` module in NestedText format, with `doctype` as its first field.
+The file must have the same name as the module.
 "#;
 
 const INPUT_LONG_HELP: &str = r#"
@@ -79,6 +82,15 @@ fn run_file(path: &std::path::Path, raw_inputs: &[String]) {
         Err(err) => fail(&err.to_string()),
     };
 
+    // The file name must match the module name (spec §4.2).
+    if path.file_stem().and_then(|stem| stem.to_str()) != Some(module.name.as_str()) {
+        fail(&format!(
+            "Invalid module: the file '{}' must be named '{}.meloc', like the module",
+            path.display(),
+            module.name
+        ));
+    }
+
     match execute_module(&module, &provided) {
         Ok(result) => print_result(&result),
         Err(err) => fail(&err.to_string()),
@@ -91,7 +103,11 @@ fn fail(message: &str) -> ! {
 }
 
 fn main() {
-    let mut command = Cli::command().after_help(render_native_help());
+    let mut command = Cli::command()
+        .long_about(format!(
+            "{LONG_ABOUT}\nSupported specification version: {SPEC_VERSION}."
+        ))
+        .after_help(render_native_help());
     let matches = command.get_matches_mut();
     let cli = Cli::from_arg_matches(&matches).expect("clap validated arguments");
     run_file(&cli.file, &cli.inputs);

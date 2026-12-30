@@ -145,7 +145,7 @@ The spec follows [Semantic Versioning](https://semver.org/) —_semver_— from 
 
 The text structure of documents follows [NestedText 3.9b1](https://nestedtext.org/). Documents are basically a top-level dictionary where every key is called a **field**. Fields represent module properties, which are defined below in this document. Empty values or duplicated fields are not allowed.
 
-Meloc modules must use the file extension `.meloc`. MIME type must be `application/vnd.meloc`.
+Meloc modules must use the file extension `.meloc`, and the rest of the file name must match the module name. The CLI checks the name; the core does not know about files. MIME type must be `application/vnd.meloc`.
 
 I initially wanted to use YAML 1.2 as the base serialization format. See the reasons why I finally decided NestedText fits much better with Meloc:
 
@@ -239,7 +239,7 @@ Examples: `max-value`, `tic-tac-toe-engine`, `player-name-2`.
 
 ### 9. Doctype
 
-The field `doctype` specifies that this is a Meloc document. It is mandatory, must be the **first** field in the document and admits this format: `meloc@{semver}/module`. The current interpreter version targets `meloc@0.1.0/module`.
+The field `doctype` specifies that this is a Meloc document. It is mandatory, must be the **first** field in the document and admits this format: `meloc@{semver}/module`. The current interpreter version targets `meloc@0.1.0/module` and rejects any other version (`SPEC_VERSION`).
 
 ### 10. Module Name
 
@@ -587,7 +587,7 @@ In progress...
 ### a) hello.yaml
 
 ```meloc
-doctype: meloc@0.0.0/module
+doctype: meloc@0.1.0/module
 name: hello
 
 output:
@@ -610,7 +610,7 @@ def hello(person=None):
 ### (b) tic-tac-toe.yaml
 
 ```yaml
-doctype: meloc@0.0.0/module
+doctype: meloc@0.1.0/module
 name: tic-tac-toe
 
 data:

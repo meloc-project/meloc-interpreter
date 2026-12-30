@@ -10,7 +10,7 @@ fn ctx() -> EvalContext {
 
 fn module_with(type_expr: &str, formula: &str) -> meloc_core::Module {
     let src = format!(
-        r#"doctype: meloc@0.0.0/module
+        r#"doctype: meloc@0.1.0/module
 name: t
 output:
     type: {type_expr}

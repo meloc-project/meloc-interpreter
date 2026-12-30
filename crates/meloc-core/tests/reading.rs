@@ -1,6 +1,6 @@
 use meloc_core::parse_module;
 
-const HELLO: &str = r#"doctype: meloc@0.0.0/module
+const HELLO: &str = r#"doctype: meloc@0.1.0/module
 name: hello
 
 output:
@@ -16,7 +16,7 @@ inputs:
 #[test]
 fn parses_hello_from_source() {
     let module = parse_module(HELLO).expect("hello should parse");
-    assert_eq!(module.doctype, "meloc@0.0.0/module");
+    assert_eq!(module.doctype, "meloc@0.1.0/module");
     assert_eq!(module.name, "hello");
     assert_eq!(module.inputs.len(), 1);
     assert_eq!(module.inputs[0].name, "person");
@@ -34,6 +34,6 @@ fn rejects_missing_doctype() {
 
 #[test]
 fn rejects_unknown_field() {
-    let src = "doctype: meloc@0.0.0/module\nname: hello\nfoo: bar\n";
+    let src = "doctype: meloc@0.1.0/module\nname: hello\nfoo: bar\n";
     assert!(parse_module(src).is_err());
 }

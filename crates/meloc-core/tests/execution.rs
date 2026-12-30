@@ -1,7 +1,7 @@
 use meloc_core::{RuntimeValue, execute_module, parse_module};
 use std::collections::BTreeMap;
 
-const HELLO: &str = r#"doctype: meloc@0.0.0/module
+const HELLO: &str = r#"doctype: meloc@0.1.0/module
 name: hello
 
 output:
@@ -235,7 +235,7 @@ fn if_then_else_priority_and_embedding() {
 fn validates_output_type() {
     let make = |output_type: &str, formula: &str| {
         format!(
-            r#"doctype: meloc@0.0.0/module
+            r#"doctype: meloc@0.1.0/module
 name: t
 output:
     type: {output_type}
@@ -287,7 +287,7 @@ fn validates_list_types_and_to_text() {
 
     let make = |output_type: &str, formula: &str| {
         format!(
-            r#"doctype: meloc@0.0.0/module
+            r#"doctype: meloc@0.1.0/module
 name: t
 output:
     type: {output_type}
@@ -316,7 +316,7 @@ output:
 
 #[test]
 fn executes_decimal_and_negative_numbers() {
-    const SRC: &str = r#"doctype: meloc@0.0.0/module
+    const SRC: &str = r#"doctype: meloc@0.1.0/module
 name: num
 output:
     type: text
@@ -346,7 +346,7 @@ inputs:
 
 #[test]
 fn executes_assertion_input() {
-    const SRC: &str = r#"doctype: meloc@0.0.0/module
+    const SRC: &str = r#"doctype: meloc@0.1.0/module
 name: assertion-hello
 
 output:
@@ -370,7 +370,7 @@ inputs:
 
 #[test]
 fn rejects_invalid_assertion_input() {
-    const SRC: &str = r#"doctype: meloc@0.0.0/module
+    const SRC: &str = r#"doctype: meloc@0.1.0/module
 name: assertion-hello
 output:
     type: text
@@ -392,7 +392,7 @@ inputs:
 
 #[test]
 fn executes_number_input() {
-    const SRC: &str = r#"doctype: meloc@0.0.0/module
+    const SRC: &str = r#"doctype: meloc@0.1.0/module
 name: hello
 
 output:
@@ -416,7 +416,7 @@ inputs:
 
 #[test]
 fn execute_module_shares_static_evaluation_with_validation() {
-    let src = r#"doctype: meloc@0.0.0/module
+    let src = r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -

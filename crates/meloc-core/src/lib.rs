@@ -21,7 +21,7 @@ pub use model::{
 pub use native::{NATIVES, NativeDef, NativeKind, render_native_help};
 pub use reader::parse_module;
 pub use rules::Rules;
-pub use validation::{validate_module, validate_module_with_statics};
+pub use validation::{SPEC_VERSION, validate_module, validate_module_with_statics};
 pub use value::RuntimeValue;
 
 /// Crate version, kept in sync with the workspace package version.

@@ -8,6 +8,9 @@ use crate::native::{NATIVES, STRUCTURE};
 use crate::value::RuntimeValue;
 use std::collections::BTreeMap;
 
+/// The version of the Meloc specification that this interpreter supports.
+pub const SPEC_VERSION: &str = "0.1.0";
+
 const RESERVED_WORDS: &[&str] = &[
     "and", "else", "if", "it", "no", "none", "not", "or", "some", "then", "yes",
 ];
@@ -312,6 +315,12 @@ fn validate_doctype(doctype: &str) -> Result<()> {
     if !is_semver(version) {
         return Err(MelocDiagnostic::invalid_module(format!(
             "invalid version in doctype: '{version}'"
+        )));
+    }
+    if version != SPEC_VERSION {
+        return Err(MelocDiagnostic::invalid_module(format!(
+            "the module follows version {version} of the specification, \
+             but this interpreter only supports {SPEC_VERSION}"
         )));
     }
     Ok(())

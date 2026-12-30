@@ -8,7 +8,7 @@ fn module(src: &str) -> meloc_core::Module {
 #[test]
 fn parses_static_properties() {
     let m = module(
-        r#"doctype: meloc@0.0.0/module
+        r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -37,7 +37,7 @@ output:
 #[test]
 fn statics_are_evaluated_in_order_before_inputs() {
     let m = module(
-        r#"doctype: meloc@0.0.0/module
+        r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -71,7 +71,7 @@ inputs:
 #[test]
 fn static_value_cannot_reference_inputs_or_later_statics() {
     // static referencing an input name is unknown because inputs load later
-    let src = r#"doctype: meloc@0.0.0/module
+    let src = r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -89,7 +89,7 @@ output:
     assert!(validate_module(&module(src)).is_err());
 
     // static referencing a later static is unknown
-    let src = r#"doctype: meloc@0.0.0/module
+    let src = r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -133,7 +133,7 @@ output:
 #[test]
 fn output_formula_can_reference_statics() {
     let m = module(
-        r#"doctype: meloc@0.0.0/module
+        r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -152,7 +152,7 @@ output:
 #[test]
 fn static_type_mismatch_is_rejected() {
     let m = module(
-        r#"doctype: meloc@0.0.0/module
+        r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -169,7 +169,7 @@ output:
 
 #[test]
 fn static_name_cannot_collide_with_input_or_other_static() {
-    let src = r#"doctype: meloc@0.0.0/module
+    let src = r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -183,7 +183,7 @@ inputs:
 "#;
     assert!(validate_module(&module(src)).is_err());
 
-    let src = r#"doctype: meloc@0.0.0/module
+    let src = r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -201,7 +201,7 @@ static:
 #[test]
 fn static_supports_list_nested_optional_none_and_some_types() {
     let m = module(
-        r#"doctype: meloc@0.0.0/module
+        r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -241,7 +241,7 @@ output:
 
     // `some` can check presence, but cannot be a concrete static value.
     let presence = module(
-        r#"doctype: meloc@0.0.0/module
+        r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -257,7 +257,7 @@ output:
     assert_eq!(result.output.unwrap().to_text(), "no");
 
     let bad_some = module(
-        r#"doctype: meloc@0.0.0/module
+        r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -272,7 +272,7 @@ static:
 #[test]
 fn static_optional_output_and_type_mismatch() {
     let m = module(
-        r#"doctype: meloc@0.0.0/module
+        r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -287,7 +287,7 @@ output:
     assert!(execute_module(&m, &BTreeMap::new()).is_ok());
 
     let bad = module(
-        r#"doctype: meloc@0.0.0/module
+        r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -305,7 +305,7 @@ output:
 #[test]
 fn static_access_open_private_and_invalid() {
     let open = module(
-        r#"doctype: meloc@0.0.0/module
+        r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -321,7 +321,7 @@ output:
     validate_module(&open).unwrap();
 
     let private = module(
-        r#"doctype: meloc@0.0.0/module
+        r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -336,7 +336,7 @@ output:
     );
     validate_module(&private).unwrap(); // readable from inside
 
-    let controlled_src = r#"doctype: meloc@0.0.0/module
+    let controlled_src = r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -349,7 +349,7 @@ static:
     // `data` is not implemented in the MVP, so `static` only accepts `open`/`private`.
     assert!(parse_module(controlled_src).is_err());
 
-    let invalid_src = r#"doctype: meloc@0.0.0/module
+    let invalid_src = r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -369,7 +369,7 @@ fn static_rejects_unsafe_reserved_and_duplicate_names() {
         "X", "1x", "-x", "x-", "x--x", "yes", "no", "if", "some", "none",
     ] {
         let src = format!(
-            r#"doctype: meloc@0.0.0/module
+            r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
@@ -386,7 +386,7 @@ static:
 fn meloc_check_accepts_static_without_executing_output() {
     // covered at CLI; here ensure `validate_module` doesn't evaluate output
     let m = module(
-        r#"doctype: meloc@0.0.0/module
+        r#"doctype: meloc@0.1.0/module
 name: t
 static:
     -
