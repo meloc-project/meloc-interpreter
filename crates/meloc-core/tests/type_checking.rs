@@ -166,10 +166,6 @@ fn badly_typed_formulas_are_rejected_during_validation() {
         ("number", "if some = name then name.count else 0"),
         (
             "number",
-            "if name = some and is-active then name.count else 0",
-        ),
-        (
-            "number",
             "if title.trimmed = some then title.trimmed.count else 0",
         ),
         ("number", "if name = some then 0 else name.count"),
@@ -408,4 +404,95 @@ fn structures_with_only_optional_properties_may_be_empty() {
     .unwrap();
     let result = execute_module(&m, &BTreeMap::new()).unwrap();
     assert_eq!(result.output.unwrap().to_text(), "filters(limit: none)");
+}
+
+#[test]
+fn presence_checks_can_be_joined_with_and() {
+    for (type_expr, formula, expected) in [
+        (
+            "number",
+            "if name = some and is-active then name.count else 0",
+            "3",
+        ),
+        (
+            "number",
+            "if is-active and name = some then name.count else 0",
+            "3",
+        ),
+        (
+            "number",
+            "if name = some and name.count > 5 then name.count else 0",
+            "0",
+        ),
+        (
+            "number",
+            "if missing = some and missing.count > 0 then 1 else 0",
+            "0",
+        ),
+        (
+            "number",
+            "if (name = some and is-active) and name.count = 3 then name.count else 0",
+            "3",
+        ),
+        (
+            "text",
+            "if name = some and title.count > 1 then \"{name}\" else \"\\{\\}\"",
+            "\"Ada\"",
+        ),
+        ("assertion", "missing = some and missing.count > 0", "no"),
+        ("assertion", "name = some and name.count > 0", "yes"),
+        (
+            "list(text)?",
+            "names.filter(it = some and it.count > 2)",
+            "list(\"Ada\", \"Leo\")",
+        ),
+        (
+            "number",
+            "names.count-filtered(it = some and it.count > 2)",
+            "2",
+        ),
+        (
+            "list(number)",
+            "names.transform(if it = some then it.count else 0)",
+            "list(3, 0, 3)",
+        ),
+    ] {
+        let result = execute_module(&module(type_expr, formula), &BTreeMap::new());
+        assert_eq!(
+            result.expect(formula).output.unwrap().to_meloc(),
+            expected,
+            "{formula}"
+        );
+    }
+
+    for (type_expr, formula) in [
+        // the right side cannot be used before the check
+        ("assertion", "name.count > 0 and name = some"),
+        // `or` and `not` guarantee nothing
+        (
+            "number",
+            "if name = some or is-active then name.count else 0",
+        ),
+        ("assertion", "name = some or name.count > 0"),
+        (
+            "number",
+            "if not (name = some and is-active) then name.count else 0",
+        ),
+        (
+            "number",
+            "if (name = some or is-active) and is-active then name.count else 0",
+        ),
+        // another condition may be the one that failed
+        (
+            "number",
+            "if name = some and is-active then 1 else name.count",
+        ),
+        ("list(text)?", "names.filter(it = some or is-active)"),
+    ] {
+        let err = error(type_expr, formula);
+        assert!(
+            err.starts_with("error[type/possibly-none]"),
+            "{formula}: {err}"
+        );
+    }
 }

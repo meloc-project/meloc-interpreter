@@ -209,6 +209,28 @@ impl<'a> TypeEnv<'a> {
         self.properties
             .insert(name.to_string(), Type::parse(type_expr));
     }
+
+    /// The type of a property, or of `it`.
+    fn checkable(&mut self, name: &str) -> Option<&mut Type> {
+        if name == "it" {
+            self.it.as_mut()
+        } else {
+            self.properties.get_mut(name)
+        }
+    }
+
+    /// What can be seen where `cond` is `yes` (spec §6.8).
+    fn narrowed(&self, cond: &Expr) -> Self {
+        let mut env = self.clone();
+        for name in presence_checks(cond) {
+            if let Some(checked) = env.checkable(name)
+                && let Type::Optional(inner) = checked
+            {
+                *checked = (**inner).clone();
+            }
+        }
+        env
+    }
 }
 
 /// Determines the type of a formula without evaluating it.
@@ -287,13 +309,14 @@ fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
             else_branch,
         } => {
             expect(&Type::Assertion, cond, "the condition of 'if'", env)?;
-            let mut then_env = env.clone();
+            let then_env = env.narrowed(cond);
             let mut else_env = env.clone();
+            // with more conditions, any of them could be the one that failed
             if let Some(name) = presence_check(cond)
-                && let Some(Type::Optional(inner)) = env.properties.get(name)
+                && let Some(checked) = else_env.checkable(name)
+                && matches!(checked, Type::Optional(_))
             {
-                then_env.properties.insert(name.into(), (**inner).clone());
-                else_env.properties.insert(name.into(), Type::None);
+                *checked = Type::None;
             }
             let then_type = infer(then_branch, &then_env)?;
             let else_type = infer(else_branch, &else_env)?;
@@ -310,7 +333,13 @@ fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
                     infer(left, env)?;
                     infer(right, env)?;
                 }
-                BinOp::And | BinOp::Or => {
+                BinOp::And => {
+                    expect(&Type::Assertion, left, "a logic operation", env)?;
+                    // the right side is only calculated when the left one is `yes`
+                    let env = &env.narrowed(left);
+                    expect(&Type::Assertion, right, "a logic operation", env)?;
+                }
+                BinOp::Or => {
                     expect(&Type::Assertion, left, "a logic operation", env)?;
                     expect(&Type::Assertion, right, "a logic operation", env)?;
                 }
@@ -341,6 +370,19 @@ fn expect(expected: &Type, expr: &Expr, place: &str, env: &TypeEnv) -> Result<()
         expected.error_code(&actual),
         format!("{place} expects [{expected}], but found [{actual}]{hint}"),
     )
+}
+
+/// The properties that must hold a value for a condition to be `yes`: those
+/// written as `property = some`, alone or joined by `and`.
+fn presence_checks(cond: &Expr) -> Vec<&str> {
+    match cond {
+        Expr::Binary {
+            op: BinOp::And,
+            left,
+            right,
+        } => [presence_checks(left), presence_checks(right)].concat(),
+        _ => presence_check(cond).into_iter().collect(),
+    }
 }
 
 /// The property checked by a condition written exactly as `property = some`.
@@ -557,7 +599,9 @@ fn it_call(
     }
     expect(&Type::Assertion, body, what, &it_env)?;
     let item = match item {
-        Type::Optional(inner) if name == "filter" && presence_check(body) == Some("it") => *inner,
+        Type::Optional(inner) if name == "filter" && presence_checks(body).contains(&"it") => {
+            *inner
+        }
         item => item,
     };
     Ok(Type::parse_generic(result, &item))

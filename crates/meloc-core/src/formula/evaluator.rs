@@ -472,26 +472,17 @@ pub fn parse_rational(s: &str) -> Result<BigRational> {
         None => (body, ""),
     };
 
-    let sign = if int_part.starts_with('-') {
-        -1i32
-    } else {
-        1i32
+    let (sign, int_digits) = match int_part.strip_prefix('-') {
+        Some(digits) => (-1i32, digits),
+        None => (1i32, int_part),
     };
-    let int_digits = int_part.trim_start_matches(['+', '-']);
-    if !int_digits.chars().all(|c| c.is_ascii_digit())
-        || !frac_part.chars().all(|c| c.is_ascii_digit())
-    {
-        return Err(invalid());
-    }
-    if repeating && frac_part.is_empty() {
+    let is_digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+    let has_point = body.contains('.');
+    if !is_digits(int_digits) || (has_point || repeating) && !is_digits(frac_part) {
         return Err(invalid());
     }
 
-    let whole = if int_digits.is_empty() {
-        num_bigint::BigInt::from(0)
-    } else {
-        num_bigint::BigInt::from_str(int_digits).map_err(|_| invalid())?
-    };
+    let whole = num_bigint::BigInt::from_str(int_digits).map_err(|_| invalid())?;
 
     let rational = if repeating {
         // `0.9...`, `0.99...` => 1; `0.09...`, `0.099...` => 1/10.

@@ -336,3 +336,23 @@ fn attributes_do_not_accept_parentheses() {
         );
     }
 }
+
+#[test]
+fn as_number_only_reads_the_form_of_numbers() {
+    for (text, expected) in [
+        ("5", "5"),
+        ("-5", "-5"),
+        ("05", "5"),
+        ("8.75", "8.75"),
+        ("-0.3...", "-0.3..."),
+    ] {
+        let result = formula("number", &format!("\"{text}\".as-number"));
+        assert_eq!(result.expect(text), expected);
+    }
+    for text in [
+        ".", "-", "+", "-.", "5.", ".5", "+5", "--5", "+-5", "...", "5...", "1.2.3", "1/2", "٣",
+    ] {
+        let err = formula("number", &format!("\"{text}\".as-number")).expect_err(text);
+        assert_eq!(err.code, ErrorCode::ValueNotANumber, "{text}");
+    }
+}

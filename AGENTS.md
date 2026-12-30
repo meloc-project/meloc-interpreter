@@ -376,7 +376,7 @@ An interpolation `{x}` is parsed as `x.as-text` (section 6.1 of the spec), so it
 #### 18.9. Type checking
 - Every formula is type checked during validation, without evaluating it (`formula/types.rs`), following section 6.8 of the spec. Provided input values are checked in the same way.
 - The types of native properties and functions are read from the `signature` of each entry in `native.rs`, which also generates the CLI help. Adding a native requires a complete signature: `name(input: type) → type`.
-- An optional type becomes non-optional only in `if property = some` and `filter(it = some)`.
+- An optional type becomes non-optional only after `property = some` or `it = some`, alone or joined by `and`: in the rest of the `and`, inside `then`, and in the result of `filter`.
 - The condition of `if` and the it expressions of `filter`, `count-filtered` and `every` must be assertions.
 - Errors that depend on values, such as a division by zero, are reported during execution with a `value/...` code.
 
