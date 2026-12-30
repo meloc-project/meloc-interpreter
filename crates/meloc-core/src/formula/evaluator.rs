@@ -10,7 +10,7 @@ use std::str::FromStr;
 
 use super::native::{attribute, call_method, repeated_list};
 use super::parser::{BinOp, Expr, parse_formula};
-use super::types::Type;
+use super::types::{Type, bind};
 
 #[derive(Clone)]
 pub struct EvalContext {
@@ -145,61 +145,33 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
             let structure = ctx.structures.get(name).ok_or_else(|| {
                 MelocDiagnostic::invalid_module(format!("unknown structure '{name}'"))
             })?;
-            let has_named = args.iter().any(|(n, _)| n.is_some());
+            let names: Vec<&str> = structure
+                .properties
+                .iter()
+                .map(|p| p.name.as_str())
+                .collect();
+            let bound = bind(&format!("structure '{name}'"), &names, args)?;
             let mut fields: Vec<(String, RuntimeValue)> = Vec::new();
-            if has_named {
-                let mut provided = std::collections::BTreeSet::new();
-                for prop in &structure.properties {
-                    let arg = args
-                        .iter()
-                        .find(|(n, _)| n.as_deref() == Some(&prop.name))
-                        .ok_or_else(|| {
-                            MelocDiagnostic::invalid_module(format!(
-                                "missing named argument '{name}.{}' in constructor call",
-                                prop.name
-                            ))
-                        })?;
-                    provided.insert(prop.name.clone());
-                    let value = eval(&arg.1, ctx)?;
-                    if !value_matches_type(&value, &prop.type_expr) {
-                        return Err(MelocDiagnostic::type_mismatch(format!(
-                            "structure '{name}': property '{}' is type [{}], but '{}' was expected",
-                            prop.name,
-                            runtime_type_name(&value),
-                            prop.type_expr
-                        )));
-                    }
-                    fields.push((prop.name.clone(), value));
-                }
-                for (named, _) in args {
-                    if let Some(n) = named
-                        && !provided.contains(n)
-                    {
+            for (prop, arg) in structure.properties.iter().zip(bound) {
+                let value = match arg {
+                    Some(arg) => eval(arg, ctx)?,
+                    None if Type::parse(&prop.type_expr).accepts(&Type::None) => RuntimeValue::None,
+                    None => {
                         return Err(MelocDiagnostic::invalid_module(format!(
-                            "structure '{name}' has no property '{n}'"
+                            "structure '{name}': property '{}' is missing",
+                            prop.name
                         )));
                     }
-                }
-            } else {
-                if args.len() != structure.properties.len() {
-                    return Err(MelocDiagnostic::invalid_module(format!(
-                        "structure '{name}' expects {} property(ies), got {}",
-                        structure.properties.len(),
-                        args.len()
+                };
+                if !value_matches_type(&value, &prop.type_expr) {
+                    return Err(MelocDiagnostic::type_mismatch(format!(
+                        "structure '{name}': property '{}' is type [{}], but '{}' was expected",
+                        prop.name,
+                        runtime_type_name(&value),
+                        prop.type_expr
                     )));
                 }
-                for (prop, (_named, arg_expr)) in structure.properties.iter().zip(args.iter()) {
-                    let value = eval(arg_expr, ctx)?;
-                    if !value_matches_type(&value, &prop.type_expr) {
-                        return Err(MelocDiagnostic::type_mismatch(format!(
-                            "structure '{name}': property '{}' is type [{}], but '{}' was expected",
-                            prop.name,
-                            runtime_type_name(&value),
-                            prop.type_expr
-                        )));
-                    }
-                    fields.push((prop.name.clone(), value));
-                }
+                fields.push((prop.name.clone(), value));
             }
             Ok(RuntimeValue::Structure {
                 name: name.clone(),

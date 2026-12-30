@@ -336,7 +336,7 @@ Justification: the type is the only thing that says whether a value may be missi
 - `structures` is a top-level module field.
 - Structure names cannot be reserved words or type keywords (`assertion`, `number`, `text`, `list`).
 - A declared structure must be used by at least one input, static, output, or derived type; otherwise the module is invalid.
-- Each structure property indicates whether its type is optional (`?`) or not; optional properties may be omitted from named constructor calls if a default is provided elsewhere (future), but in this MVP all properties must be provided.
+- Each structure property indicates whether its type is optional (`?`) or not; optional properties may be omitted from constructor calls, and then their value is `none`. With positional arguments, only the last ones can be omitted.
 - Constructor: `person("world", 4500000000)` uses positional arguments in declaration order; `person(name: "world", age: 45)` uses named arguments with `:`. Positional and named arguments cannot be mixed in the same call.
 - Access: dot access `person.name`, chained access `person.address.city`.
 - Equality: compares by value (structure name and all fields).

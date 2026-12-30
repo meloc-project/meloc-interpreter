@@ -191,7 +191,7 @@ fn badly_typed_formulas_are_rejected_during_validation() {
         ("list(number)", "numbers.add(none)"),
         ("list(number)", "repeated-list(0)"),
         ("list(number)", "numbers.repeated-list(0, 2)"),
-        ("person", "person(\"Ada\")"),
+        ("person", "person(nick: \"Ada\")"),
         ("person", "person(none, none)"),
         // operations
         ("assertion", "not 5"),
@@ -364,4 +364,47 @@ fn invalid_interpolations_are_rejected_during_validation() {
         "Type mismatch: output: 'as-text' is not available on [text?], which may be none; \
          check it first with 'if name = some then ... else ...'"
     );
+}
+
+#[test]
+fn optional_structure_properties_may_be_omitted() {
+    let contact = |formula: &str| {
+        parse_module(&format!(
+            "doctype: meloc@0.1.0/module\nname: t\noutput:\n  type: contact\n  formula: {formula}\nstructures:\n  -\n    name: contact\n    properties:\n      -\n        name: nick\n        type: text?\n      -\n        name: name\n        type: text\n      -\n        name: phone\n        type: text?\n"
+        ))
+        .unwrap()
+    };
+    for formula in [
+        r#"contact(name: "Ada")"#,
+        r#"contact(phone: none, name: "Ada")"#,
+        r#"contact(none, "Ada")"#,
+        r#"contact("", "Ada", none)"#,
+    ] {
+        let result = execute_module(&contact(formula), &BTreeMap::new())
+            .unwrap_or_else(|err| panic!("{formula}: {err}"));
+        assert_eq!(
+            result.output.unwrap().to_text(),
+            "contact(nick: none, name: Ada, phone: none)",
+            "{formula}"
+        );
+    }
+    for formula in [
+        r#"contact("Ada")"#,
+        r#"contact(phone: "1")"#,
+        "contact()",
+        r#"contact(name: "Ada", mail: "a")"#,
+        r#"contact(none, "Ada", none, none)"#,
+    ] {
+        assert!(validate_module(&contact(formula)).is_err(), "{formula}");
+    }
+}
+
+#[test]
+fn structures_with_only_optional_properties_may_be_empty() {
+    let m = parse_module(
+        "doctype: meloc@0.1.0/module\nname: t\noutput:\n  type: filters\n  formula: filters()\nstructures:\n  -\n    name: filters\n    properties:\n      -\n        name: limit\n        type: number?\n",
+    )
+    .unwrap();
+    let result = execute_module(&m, &BTreeMap::new()).unwrap();
+    assert_eq!(result.output.unwrap().to_text(), "filters(limit: none)");
 }

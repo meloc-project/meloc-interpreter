@@ -471,8 +471,10 @@ fn constructor(name: &str, args: &Args, env: &TypeEnv) -> Result<Type> {
     let bound = bind(&format!("structure '{name}'"), &names, args)?;
     for (property, arg) in structure.properties.iter().zip(bound) {
         let place = format!("structure '{name}': property '{}'", property.name);
+        let expected = Type::parse(&property.type_expr);
         match arg {
-            Some(arg) => expect(&Type::parse(&property.type_expr), arg, &place, env)?,
+            Some(arg) => expect(&expected, arg, &place, env)?,
+            None if expected.accepts(&Type::None) => {}
             None => return invalid(format!("{place} is missing")),
         }
     }
@@ -481,7 +483,11 @@ fn constructor(name: &str, args: &Args, env: &TypeEnv) -> Result<Type> {
 
 /// Pairs every parameter with its argument, if given. The parser already
 /// rejects calls that mix positional and named arguments.
-fn bind<'a>(what: &str, params: &[&str], args: &'a Args) -> Result<Vec<Option<&'a Expr>>> {
+pub(crate) fn bind<'a>(
+    what: &str,
+    params: &[&str],
+    args: &'a Args,
+) -> Result<Vec<Option<&'a Expr>>> {
     let mut bound = vec![None; params.len()];
     for (position, (name, value)) in args.iter().enumerate() {
         let index = match name {
