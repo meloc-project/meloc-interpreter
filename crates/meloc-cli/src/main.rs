@@ -13,8 +13,8 @@ Only file execution is included in this simplified build. `static`, `inputs`, `d
 `output`, `selects`, `structures`, `rules`, type checking and deterministic evaluation are supported.
 "#;
 
-const LIMITS: &str = "Limits: `repeated-list` builds up to 1 000 000 items, including the nested ones; \
-`power` and `round-to` calculate up to about 300 000 decimal digits.";
+const LIMITS: &str = "Limits: a formula builds lists of up to 1 000 000 items, including the nested ones, \
+texts of up to 10 000 000 bytes, and numbers of up to about 300 000 decimal digits.";
 
 const FILE_LONG_HELP: &str = r#"
 Path to a `.meloc` module in NestedText format, with `doctype` as its first field.

@@ -86,6 +86,15 @@ impl Type {
         }
     }
 
+    /// Whether the type is only known to hold `none`, itself or its items.
+    fn is_open(&self) -> bool {
+        match self {
+            Type::None => true,
+            Type::List(inner) | Type::Optional(inner) => inner.is_open(),
+            _ => false,
+        }
+    }
+
     /// Whether every value of this type contains a value of type `name`. Lists
     /// do, because they always have at least one item.
     pub(crate) fn requires(&self, name: &str) -> bool {
@@ -193,6 +202,7 @@ pub(crate) struct TypeEnv<'a> {
     pub(crate) structures: &'a BTreeMap<String, Structure>,
     pub(crate) selects: BTreeMap<String, Select>,
     it: Option<Type>,
+    accumulated: Option<Type>,
     /// What is known about the properties already checked with `= some`, by
     /// their full name: `phone`, `it` or `it.note`.
     checked: BTreeMap<String, Type>,
@@ -205,6 +215,7 @@ impl<'a> TypeEnv<'a> {
             structures,
             selects: selects_by_name(selects),
             it: None,
+            accumulated: None,
             checked: BTreeMap::new(),
         }
     }
@@ -218,10 +229,24 @@ impl<'a> TypeEnv<'a> {
     /// that was known about the outer one is valid.
     fn with_it(&self, item: Type) -> Self {
         let mut env = self.clone();
-        env.checked
-            .retain(|name, _| name != "it" && !name.starts_with("it."));
+        env.forget("it");
         env.it = Some(item);
         env
+    }
+
+    /// The scope of the `step` of `accumulate`.
+    fn with_accumulated(&self, item: Type, accumulated: Type) -> Self {
+        let mut env = self.with_it(item);
+        env.forget("accumulated");
+        env.accumulated = Some(accumulated);
+        env
+    }
+
+    /// Drops what was known about `word`, which now holds another value.
+    fn forget(&mut self, word: &str) {
+        let inside = format!("{word}.");
+        self.checked
+            .retain(|name, _| name != word && !name.starts_with(&inside));
     }
 
     /// What can be seen where `cond` is `yes` (spec §6.8).
@@ -287,6 +312,12 @@ fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
         Expr::Literal(value) => Ok(Type::of_value(value).expect("literals have a single type")),
         Expr::Property(name) if name == "it" => env.it.clone().ok_or_else(|| {
             MelocDiagnostic::new(ErrorCode::TypeItNotAvailable, "'it' is not available here")
+        }),
+        Expr::Property(name) if name == "accumulated" => env.accumulated.clone().ok_or_else(|| {
+            MelocDiagnostic::new(
+                ErrorCode::TypeItNotAvailable,
+                "'accumulated' is only available in the 'step' of 'accumulate'",
+            )
         }),
         Expr::Property(name) => {
             if let Some(select) = env.selects.get(name) {
@@ -490,7 +521,7 @@ fn member(base: &Expr, name: &str, args: Option<&Args>, env: &TypeEnv) -> Result
     };
     let what = format!("{type_name}.{name}");
     if let Some(item) = &item {
-        if name == "sum" && *item != Type::Number {
+        if matches!(name, "sum" | "highest" | "lowest") && *item != Type::Number {
             return invalid(
                 ErrorCode::TypeMismatch,
                 format!("{what} requires a list of numbers, found [{base_type}]"),
@@ -555,6 +586,10 @@ fn native_call(
         (_, args) => args.unwrap_or(&[]),
     };
 
+    if name == "accumulate" {
+        let item = item.expect("'accumulate' belongs to lists");
+        return accumulate(what, item, args, env);
+    }
     if params == Some("it expression") {
         let item = item.expect("it expressions belong to lists");
         return it_call(name, what, item, result, args, env);
@@ -630,6 +665,10 @@ fn it_call(
             body_type => Ok(Type::List(Box::new(body_type))),
         };
     }
+    if matches!(name, "sort-ascending" | "sort-descending") {
+        expect(&Type::Number, body, what, &it_env)?;
+        return Ok(Type::parse_generic(result, &item));
+    }
     expect(&Type::Assertion, body, what, &it_env)?;
     let item = match item {
         Type::Optional(inner)
@@ -643,6 +682,34 @@ fn it_call(
         item => item,
     };
     Ok(Type::parse_generic(result, &item))
+}
+
+/// Checks `accumulate(start, step)`. The type of `start` is the one of the
+/// result, so that `accumulated` has the same type in every step.
+fn accumulate(what: &str, item: Type, args: &Args, env: &TypeEnv) -> Result<Type> {
+    let bound = bind(what, &["start", "step"], args)?;
+    let missing = |name| {
+        MelocDiagnostic::new(
+            ErrorCode::TypeMissingInput,
+            format!("{what}: missing input '{name}'"),
+        )
+    };
+    let start = infer(bound[0].ok_or_else(|| missing("start"))?, env)?;
+    let step = bound[1].ok_or_else(|| missing("step"))?;
+    if start == Type::Some {
+        return invalid(ErrorCode::TypeNotAValue, "'some' is not a concrete value");
+    }
+    if start.is_open() {
+        return invalid(
+            ErrorCode::TypeMismatch,
+            format!(
+                "{what}: input 'start' is [{start}], which does not say what type it will hold; use a property with a declared type"
+            ),
+        );
+    }
+    let step_env = env.with_accumulated(item, start.clone());
+    expect(&start, step, &format!("{what}: input 'step'"), &step_env)?;
+    Ok(start)
 }
 
 fn structure_property(

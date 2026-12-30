@@ -15,7 +15,18 @@ pub const SPEC_VERSION: &str = "0.1.0";
 const TYPE_KEYWORDS: &[&str] = &["assertion", "number", "text", "list", "repeated-list"];
 
 const RESERVED_WORDS: &[&str] = &[
-    "and", "else", "if", "it", "no", "none", "not", "or", "some", "then", "yes",
+    "accumulated",
+    "and",
+    "else",
+    "if",
+    "it",
+    "no",
+    "none",
+    "not",
+    "or",
+    "some",
+    "then",
+    "yes",
 ];
 
 /// Checks the type of a formula without evaluating it (spec §6.8). `place` is

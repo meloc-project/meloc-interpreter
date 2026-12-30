@@ -377,7 +377,8 @@ An interpolation `{x}` is parsed as `x.as-text` (section 6.1 of the spec), so it
 - Every formula is type checked during validation, without evaluating it (`formula/types.rs`), following section 6.8 of the spec. Provided input values are checked in the same way.
 - The types of native properties and functions are read from the `signature` of each entry in `native.rs`, which also generates the CLI help. Adding a native requires a complete signature: `name(input: type) → type`.
 - An optional type becomes non-optional only after `property = some` or `it = some`, alone or joined by `and`: in the rest of the `and`, inside `then`, and in the result of `filter`.
-- The condition of `if` and the it expressions of `filter`, `count-filtered` and `every` must be assertions.
+- The condition of `if` and the it expressions of `filter`, `count-filtered` and `every` must be assertions. The ones of `sort-ascending` and `sort-descending` must be numbers.
+- The type of `accumulate` is the type of `start`, and `step` must match it.
 - Errors that depend on values, such as a division by zero, are reported during execution with a `value/...` code.
 
 #### 18.9a. Errors
@@ -388,8 +389,11 @@ An interpolation `{x}` is parsed as `x.as-text` (section 6.1 of the spec), so it
 
 #### 18.9b. Limits
 The spec allows interpreters to limit the size of values (section 6.8). These are the limits of this one:
-- `repeated-list`: 1 000 000 items, including the nested ones.
-- `power` and `round-to`: results of about 300 000 decimal digits.
+- Lists: 1 000 000 items, including the nested ones.
+- Texts: 10 000 000 bytes.
+- Numbers: about 300 000 decimal digits.
+
+They apply to the results of native properties, functions, and interpolation (`within_limits` in `formula/native.rs`). Without them, a few steps of `accumulate` that double a value would exhaust the memory.
 
 #### 18.10. Open decisions (pending confirmation)
 - **ISO thousand separator character**: currently a normal space (U+0020). Should it be a narrow no-break space (U+200A) instead? Suggestion: keep U+0020 for simplicity and compatibility.
@@ -443,6 +447,8 @@ Some attributes/functions can modify or mutate the value itself. This is called 
 Some functions available in lists expect an **it expression** instead of inputs. This means that the function iterates all items in the list and lets the user evaluate an assertion for each item, represented by the keyword `it`. Examples: `list("peach", "raspberry").filter(it.starts-with("p"))` returns `list("peach")`.
 
 Nesting it expressions is possible, but each `it` is local to the function call that introduces it, and nested it expressions shadow rather than inherit an outer it; therefore, an inner it can never reference the it of an enclosing function call.
+
+`accumulate` receives an initial value (`start`) and an it expression (`step`) that returns the next one. Inside `step`, the reserved word `accumulated` holds the value calculated so far: `list(0.9, 0.8).accumulate(100, accumulated.multiply(it))` returns `72`.
 
 ### 11.OLD. Assertions
 
@@ -537,20 +543,26 @@ The following rules can be added for any list property or output:
 
 Lists provide the following native properties and functions:
 
+- `accumulate(start: U, step: it expression) → U`: returns the result of updating a value once per item, in order.
 - `add(item: T) → list(T)`: returns a copy with the item appended; the item must match the list’s item type.
 - `as-list → list(T)`: returns a copy of the list itself.
 - `as-text → text`: joins the items without a separator, converting non-text items.
+- `contains(item: T) → assertion`: checks whether any item equals the given one.
 - `count → number`: returns the number of items in the list.
 - `count-filtered(it expression) → number`: returns the number of items that match the assertion, or `0` when none does.
 - `every(it expression) → assertion`: checks whether every item satisfies an assertion. Returns an assertion.
 - `filter(it expression) → list(T)?`: returns only the items that match the assertion, or `none` when none does.
 - `get(index: number) → T`: returns the value located in the specified position. The first position is always `1`.
+- `highest → number`: returns the highest item; all items must be numbers.
 - `join(list: list(T)) → list(T)`: concatenates two lists.
 - `join-as-text(separator: text) → text`: joins the items using the separator, converting non-text items.
+- `lowest → number`: returns the lowest item; all items must be numbers.
 - `replace(occurrence: T, replacement: T, count: number?) → list(T)`: returns a copy replacing all matches, or at most `count`; `count: 1` replaces only the first matching item.
 - `replace-all(occurrence: T, replacement: T) → list(T)`: returns a copy with every matching item replaced.
 - `reverse → list(T)`: returns a copy with the items in reverse order.
 - `set(index: number, value: T) → list(T)`: returns a copy with the value located in the specified position replaced. The first position is always `1`.
+- `sort-ascending(it expression) → list(T)`: returns a copy sorted by a number, lowest first. Ties keep their order.
+- `sort-descending(it expression) → list(T)`: returns a copy sorted by a number, highest first. Ties keep their order.
 - `sum → number`: returns the sum of all items; all items must be numbers.
 - `transform(it expression) → list(U)`: produces a list by transforming each item.
 

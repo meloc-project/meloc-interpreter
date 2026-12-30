@@ -9,7 +9,7 @@ use super::evaluator::{
     EvalContext, as_assertion, eval, eval_arg, eval_optional_arg, parse_rational, rat, values_equal,
 };
 use super::parser::Expr;
-use super::types::Type;
+use super::types::{Type, bind};
 
 pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue> {
     match base {
@@ -88,8 +88,19 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
                         ));
                     };
                     total = total + n;
+                    check_number(&total)?;
                 }
                 Ok(RuntimeValue::Number(total))
+            }
+            "highest" | "lowest" => {
+                let numbers = items.iter().map(as_number).collect::<Result<Vec<_>>>()?;
+                let found = if name == "highest" {
+                    numbers.into_iter().max()
+                } else {
+                    numbers.into_iter().min()
+                };
+                // an empty list is `none`, which has no properties
+                Ok(found.map_or(RuntimeValue::None, RuntimeValue::Number))
             }
             "reverse" => {
                 let mut reversed = items.clone();
@@ -317,29 +328,23 @@ pub(crate) fn call_method(
             let occurrence = eval_arg(args, "occurrence", 0, ctx)?;
             let occurrence = as_text(&occurrence)?;
             let replacement = replacement_text(args, ctx)?;
-            Ok(RuntimeValue::Text(s.replacen(&occurrence, &replacement, 1)))
+            replaced_text(s, &occurrence, &replacement, 1)
         }
         (RuntimeValue::Text(s), "replace") => {
             let occurrence = eval_arg(args, "occurrence", 0, ctx)?;
             let occurrence = as_text(&occurrence)?;
             let replacement = replacement_text(args, ctx)?;
-            match present_arg(args, "count", 2, ctx)? {
-                None => Ok(RuntimeValue::Text(s.replace(&occurrence, &replacement))),
-                Some(count) => {
-                    let count = replacement_count(&count)?;
-                    Ok(RuntimeValue::Text(s.replacen(
-                        &occurrence,
-                        &replacement,
-                        count,
-                    )))
-                }
-            }
+            let count = match present_arg(args, "count", 2, ctx)? {
+                None => usize::MAX,
+                Some(count) => replacement_count(&count)?,
+            };
+            replaced_text(s, &occurrence, &replacement, count)
         }
         (RuntimeValue::Text(s), "replace-all") => {
             let occurrence = eval_arg(args, "occurrence", 0, ctx)?;
             let occurrence = as_text(&occurrence)?;
             let replacement = replacement_text(args, ctx)?;
-            Ok(RuntimeValue::Text(s.replace(&occurrence, &replacement)))
+            replaced_text(s, &occurrence, &replacement, usize::MAX)
         }
         (RuntimeValue::Text(s), "lowercase") => Ok(RuntimeValue::Text(s.to_lowercase())),
         (RuntimeValue::Text(s), "uppercase") => Ok(RuntimeValue::Text(s.to_uppercase())),
@@ -408,6 +413,53 @@ pub(crate) fn call_method(
             }
             Ok(RuntimeValue::List(new_items))
         }
+        (RuntimeValue::List(items), "contains") => {
+            let wanted = eval_arg(args, "item", 0, ctx)?;
+            check_item(items, &wanted, "find")?;
+            Ok(RuntimeValue::Assertion(
+                items.iter().any(|item| values_equal(item, &wanted)),
+            ))
+        }
+        (RuntimeValue::List(items), "sort-ascending" | "sort-descending") => {
+            let Some((_, key)) = args.first() else {
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::TypeMismatch,
+                    format!("{name} requires an it-expression"),
+                ));
+            };
+            let mut keyed = Vec::new();
+            for item in items {
+                let mut item_ctx = ctx.clone();
+                item_ctx.it = Some(item.clone());
+                keyed.push((as_number(&eval(key, &item_ctx)?)?, item.clone()));
+            }
+            // both sorts are stable: ties keep their order
+            if name == "sort-ascending" {
+                keyed.sort_by(|(a, _), (b, _)| a.cmp(b));
+            } else {
+                keyed.sort_by(|(a, _), (b, _)| b.cmp(a));
+            }
+            Ok(RuntimeValue::List(
+                keyed.into_iter().map(|(_, item)| item).collect(),
+            ))
+        }
+        (RuntimeValue::List(items), "accumulate") => {
+            let bound = bind("list.accumulate", &["start", "step"], args)?;
+            let [Some(start), Some(step)] = bound[..] else {
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::TypeMissingInput,
+                    "accumulate requires 'start' and 'step'",
+                ));
+            };
+            let mut accumulated = eval(start, ctx)?;
+            for item in items {
+                let mut item_ctx = ctx.clone();
+                item_ctx.it = Some(item.clone());
+                item_ctx.accumulated = Some(accumulated);
+                accumulated = eval(step, &item_ctx)?;
+            }
+            Ok(accumulated)
+        }
         (RuntimeValue::List(items), "filter") => {
             Ok(RuntimeValue::List(matching_items(items, name, args, ctx)?))
         }
@@ -423,10 +475,14 @@ pub(crate) fn call_method(
             }
             let expr = &args[0].1;
             let mut result = Vec::new();
+            let mut total = 0usize;
             for item in items {
                 let mut new_ctx = ctx.clone();
                 new_ctx.it = Some(item.clone());
-                result.push(eval(expr, &new_ctx)?);
+                let value = eval(expr, &new_ctx)?;
+                total = total.saturating_add(size(&value));
+                check_items(total)?;
+                result.push(value);
             }
             Ok(RuntimeValue::List(result))
         }
@@ -465,6 +521,7 @@ pub(crate) fn call_method(
                     ));
                 };
                 total = total + n;
+                check_number(&total)?;
             }
             Ok(RuntimeValue::Number(total))
         }
@@ -508,13 +565,8 @@ pub(crate) fn repeated_list(
     let value = eval_arg(args, "value", 0, ctx)?;
     let count = as_number(&eval_arg(args, "count", 1, ctx)?)?;
     check_at_least_one("count", &count)?;
-    let count = num_traits::ToPrimitive::to_usize(&count)
-        .filter(|count| size(&value).saturating_mul(*count) <= MAX_ITEMS)
-        .ok_or_else(|| {
-            limit_exceeded(&format!(
-                "'repeated-list' builds at most {MAX_ITEMS} items, including the nested ones"
-            ))
-        })?;
+    let count = num_traits::ToPrimitive::to_usize(&count).unwrap_or(usize::MAX);
+    check_items(size(&value).saturating_mul(count))?;
     Ok(RuntimeValue::List(vec![value; count]))
 }
 
@@ -621,12 +673,64 @@ fn capitalize(s: &str) -> String {
     result
 }
 
-/// Largest list that `repeated-list` builds, counting nested items.
+/// Largest list that a formula builds, counting nested items.
 const MAX_ITEMS: usize = 1_000_000;
 
-/// Largest number that `power` and `round-to` calculate, in binary digits:
-/// about 300 000 decimal ones.
+/// Largest text that a formula builds, in bytes.
+const MAX_TEXT_BYTES: usize = 10_000_000;
+
+/// Largest number that a formula calculates, in binary digits: about 300 000
+/// decimal ones.
 const MAX_BITS: u64 = 1_000_000;
+
+/// Rejects the results that are too big. Without it, a few steps of
+/// `accumulate` that double a value would exhaust the memory.
+pub(crate) fn within_limits(value: RuntimeValue) -> Result<RuntimeValue> {
+    match &value {
+        RuntimeValue::Number(n) => check_number(n)?,
+        RuntimeValue::Text(s) => check_text(s.len())?,
+        RuntimeValue::List(_) => check_items(size(&value))?,
+        _ => {}
+    }
+    Ok(value)
+}
+
+fn check_number(n: &BigRational) -> Result<()> {
+    check_digits(n.numer().bits().max(n.denom().bits()))
+}
+
+fn check_text(bytes: usize) -> Result<()> {
+    if bytes > MAX_TEXT_BYTES {
+        return Err(limit_exceeded("a text has at most 10 000 000 bytes"));
+    }
+    Ok(())
+}
+
+fn check_items(items: usize) -> Result<()> {
+    if items > MAX_ITEMS {
+        return Err(limit_exceeded(
+            "a list has at most 1 000 000 items, including the nested ones",
+        ));
+    }
+    Ok(())
+}
+
+/// Replaces up to `count` occurrences, after checking the size of the result.
+fn replaced_text(
+    text: &str,
+    occurrence: &str,
+    replacement: &str,
+    count: usize,
+) -> Result<RuntimeValue> {
+    let matches = text.matches(occurrence).take(count).count();
+    let kept = text.len() - matches * occurrence.len();
+    check_text(kept.saturating_add(matches.saturating_mul(replacement.len())))?;
+    Ok(RuntimeValue::Text(text.replacen(
+        occurrence,
+        replacement,
+        count,
+    )))
+}
 
 fn limit_exceeded(limit: &str) -> MelocDiagnostic {
     MelocDiagnostic::new(
@@ -702,15 +806,24 @@ fn size(value: &RuntimeValue) -> usize {
 }
 
 fn join_items(items: &[RuntimeValue], separator: &str) -> Result<String> {
-    let parts = items.iter().map(|item| match item {
-        RuntimeValue::None => Err(MelocDiagnostic::new(
-            ErrorCode::TypeMismatch,
-            "a none item cannot be converted into text",
-        )),
-        RuntimeValue::List(items) => join_items(items, ""),
-        other => Ok(other.to_text()),
-    });
-    Ok(parts.collect::<Result<Vec<_>>>()?.join(separator))
+    let mut result = String::new();
+    for (position, item) in items.iter().enumerate() {
+        if position > 0 {
+            result.push_str(separator);
+        }
+        match item {
+            RuntimeValue::None => {
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::TypeMismatch,
+                    "a none item cannot be converted into text",
+                ));
+            }
+            RuntimeValue::List(items) => result.push_str(&join_items(items, "")?),
+            other => result.push_str(&other.to_text()),
+        }
+        check_text(result.len())?;
+    }
+    Ok(result)
 }
 
 fn as_number(v: &RuntimeValue) -> Result<BigRational> {

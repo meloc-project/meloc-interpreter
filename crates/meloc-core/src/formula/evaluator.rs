@@ -8,7 +8,7 @@ use num_rational::BigRational;
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
-use super::native::{attribute, call_method, repeated_list};
+use super::native::{attribute, call_method, repeated_list, within_limits};
 use super::parser::{BinOp, Expr, parse_formula};
 use super::types::{Type, bind};
 
@@ -23,6 +23,8 @@ pub struct EvalContext {
     /// Derived properties already evaluated, in declaration order.
     pub deriveds: BTreeMap<String, RuntimeValue>,
     pub it: Option<RuntimeValue>,
+    /// What the closest `accumulate` has calculated so far.
+    pub accumulated: Option<RuntimeValue>,
 }
 
 impl EvalContext {
@@ -37,6 +39,7 @@ impl EvalContext {
             selects: BTreeMap::new(),
             deriveds: BTreeMap::new(),
             it: None,
+            accumulated: None,
         }
     }
 
@@ -52,6 +55,7 @@ impl EvalContext {
             selects: BTreeMap::new(),
             deriveds: BTreeMap::new(),
             it: None,
+            accumulated: None,
         }
     }
 
@@ -135,7 +139,7 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
                     }
                 }
             }
-            Ok(RuntimeValue::Text(result))
+            within_limits(RuntimeValue::Text(result))
         }
         Expr::Property(name) => {
             if name == "it" {
@@ -143,6 +147,13 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
                     MelocDiagnostic::new(
                         ErrorCode::TypeItNotAvailable,
                         "'it' is not available here",
+                    )
+                })
+            } else if name == "accumulated" {
+                ctx.accumulated.clone().ok_or_else(|| {
+                    MelocDiagnostic::new(
+                        ErrorCode::TypeItNotAvailable,
+                        "'accumulated' is not available here",
                     )
                 })
             } else {
@@ -170,7 +181,7 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
                 });
             }
             let base_val = eval(base, ctx)?;
-            attribute(&base_val, name)
+            attribute(&base_val, name).and_then(within_limits)
         }
         Expr::StructureConstructor { name, args } if name == "repeated-list" => {
             repeated_list(args, ctx)
@@ -229,7 +240,7 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
             mutate,
         } => {
             let base_val = eval(base, ctx)?;
-            call_method(&base_val, name, args, ctx, *mutate)
+            call_method(&base_val, name, args, ctx, *mutate).and_then(within_limits)
         }
         Expr::ListConstructor(items) => {
             let mut values = Vec::new();
