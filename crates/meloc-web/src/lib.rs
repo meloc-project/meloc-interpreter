@@ -7,7 +7,7 @@
 //! cargo build --release --target wasm32-unknown-unknown -p meloc-web
 //! ```
 
-use meloc_core::{Module, RuntimeValue, execute_module, parse_module};
+use meloc_core::{MelocDiagnostic, Module, RuntimeValue, execute_module, parse_module};
 use std::collections::BTreeMap;
 
 /// Reserves memory for a request of `length` bytes.
@@ -51,7 +51,7 @@ pub fn answer(request: &str) -> String {
     let module = match parse_module(source) {
         Ok(module) => module,
         // its inputs are unknown, so the page keeps the ones it had
-        Err(err) => return format!("{{\"error\":{}}}", json(&err.to_string())),
+        Err(err) => return format!("{{{}}}", describe_error(&err)),
     };
     let result = match execute_module(&module, &inputs) {
         Ok(result) => match result.output {
@@ -59,9 +59,33 @@ pub fn answer(request: &str) -> String {
             Some(value) => format!("\"output\":{}", json(&value.to_meloc())),
             None => "\"output\":null".to_string(),
         },
-        Err(err) => format!("\"error\":{}", json(&err.to_string())),
+        Err(err) => describe_error(&err),
     };
-    format!("{{{result},\"inputs\":[{}]}}", describe_inputs(&module))
+    format!(
+        "{{{result},\"module\":{},\"inputs\":[{}]}}",
+        describe_module(&module),
+        describe_inputs(&module)
+    )
+}
+
+/// The whole error, and its parts for the pages that show it in another way.
+fn describe_error(err: &MelocDiagnostic) -> String {
+    format!(
+        "\"error\":{},\"code\":{},\"place\":{},\"message\":{}",
+        json(&err.to_string()),
+        json(err.code.as_str()),
+        json_or_null(err.place.as_deref()),
+        json(&err.message)
+    )
+}
+
+fn describe_module(module: &Module) -> String {
+    format!(
+        "{{\"name\":{},\"label\":{},\"intention\":{}}}",
+        json(&module.name),
+        json(module.display_name.as_ref().unwrap_or(&module.name)),
+        json_or_null(module.intention.as_deref())
+    )
 }
 
 fn describe_inputs(module: &Module) -> String {
@@ -92,12 +116,16 @@ fn describe_inputs(module: &Module) -> String {
                 json(&input.name),
                 json(input.display_name.as_ref().unwrap_or(&input.name)),
                 json(input.type_expr.trim()),
-                input.intention.as_deref().map_or("null".to_string(), json),
+                json_or_null(input.intention.as_deref()),
                 options.join(",")
             )
         })
         .collect();
     inputs.join(",")
+}
+
+fn json_or_null(text: Option<&str>) -> String {
+    text.map_or("null".to_string(), json)
 }
 
 fn json(text: &str) -> String {
@@ -124,7 +152,7 @@ mod tests {
     fn answers_with_the_output_and_the_inputs() {
         assert_eq!(
             answer(&format!("{MODULE}\0kind\0customer.member")),
-            "{\"output\":\"a\\u000a\\\"member\\\"\",\"inputs\":[{\"name\":\"kind\",\"label\":\"Tipo\",\"type\":\"customer?\",\"intention\":null,\"options\":[{\"value\":\"customer.regular\",\"label\":\"Normal\"},{\"value\":\"customer.member\",\"label\":\"Socio\"}]}]}"
+            "{\"output\":\"a\\u000a\\\"member\\\"\",\"module\":{\"name\":\"t\",\"label\":\"t\",\"intention\":null},\"inputs\":[{\"name\":\"kind\",\"label\":\"Tipo\",\"type\":\"customer?\",\"intention\":null,\"options\":[{\"value\":\"customer.regular\",\"label\":\"Normal\"},{\"value\":\"customer.member\",\"label\":\"Socio\"}]}]}"
         );
         assert!(answer(MODULE).starts_with("{\"output\":\"none\""));
     }
@@ -134,6 +162,7 @@ mod tests {
         // the inputs are known when the module can be read
         let error = answer(&format!("{MODULE}\0kind\0customer.other"));
         assert!(error.starts_with("{\"error\":\"error["), "{error}");
+        assert!(error.contains("\"place\":\"input 'kind'\""), "{error}");
         assert!(error.contains("\"inputs\":[{"), "{error}");
         let error = answer("name: t");
         assert!(error.contains("field/doctype-not-first"), "{error}");
