@@ -1,4 +1,4 @@
-//! How numbers are written, and the limit of their decimals (spec §5.3, §6.8).
+//! How numbers are written, and the limit of their decimals (spec §5.3, §6.9).
 
 use meloc_core::{RuntimeValue, execute_module, formula::rat, parse_module};
 use std::collections::BTreeMap;

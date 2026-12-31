@@ -83,6 +83,7 @@ error_codes! {
     SyntaxInvalidInterpolation = "syntax/invalid-interpolation",
     SyntaxAmbiguousOperation = "syntax/ambiguous-operation",
     SyntaxMixedInputs = "syntax/mixed-inputs",
+    SyntaxTooDeep = "syntax/too-deep",
     TypeMismatch = "type/mismatch",
     TypePossiblyNone = "type/possibly-none",
     TypeMixedTypes = "type/mixed-types",

@@ -143,7 +143,7 @@ The spec follows [Semantic Versioning](https://semver.org/) —_semver_— from 
 
 ### 2. Document Format
 
-The text structure of documents follows [NestedText 3.9b1](https://nestedtext.org/). Documents are basically a top-level dictionary where every key is called a **field**. Fields represent module properties, which are defined below in this document. Empty values or duplicated fields are not allowed.
+The text structure of documents follows [NestedText 3.8](https://nestedtext.org/). Documents are basically a top-level dictionary where every key is called a **field**. Fields represent module properties, which are defined below in this document. Empty values or duplicated fields are not allowed.
 
 Meloc modules must use the file extension `.meloc`, and the rest of the file name must match the module name. The CLI checks the name; the core does not know about files. MIME type must be `application/vnd.meloc`.
 
@@ -242,7 +242,7 @@ Examples: `max-value`, `tic-tac-toe-engine`, `player-name-2`.
 
 ### 9. Doctype
 
-The field `doctype` specifies that this is a Meloc document. It is mandatory, must be the **first** field in the document and admits this format: `meloc@{semver}/module`. The current interpreter version targets `meloc@0.1.0/module` and rejects any other version (`SPEC_VERSION`).
+The field `doctype` specifies that this is a Meloc document. It is mandatory, must be the **first** field in the document and admits this format: `meloc@{semver}/module`. The current interpreter version targets `meloc@0.1.0/module` and accepts the versions compatible with it, `0.1.x` (`SPEC_VERSION` and `is_supported` in `validation.rs`). Any other version is a `version/unsupported` error.
 
 ### 10. Module Name
 
@@ -407,13 +407,14 @@ An interpolation `{x}` is parsed as `x.as-text` (section 6.1 of the spec), so it
 - Errors of the console itself, such as a file that cannot be read, have no code.
 
 #### 18.9b. Limits
-The spec allows interpreters to limit the size of values (section 6.8). These are the limits of this one:
+The spec sets the minimum limits that every interpreter must accept (section 6.9). These are the limits of this one:
 - Lists: 1 000 000 items, including the nested ones.
 - Texts: 10 000 000 bytes.
 - Numbers: about 300 000 decimal digits.
 - Decimals of a number converted into text or returned in the output: 300 000, and 10 000 that repeat. A number with more, such as `1.divide(1000000007)`, can still be used in calculations (`check_writable`).
+- Levels of a formula or a type: 100 (`MAX_LEVELS` in `formula/parser.rs`), with the error `syntax/too-deep`. Formulas are read and calculated recursively, so the deepest ones would exhaust the stack. Development builds use `opt-level = 1` for the same reason.
 
-They apply to the results of native properties, functions, and interpolation (`within_limits` in `formula/native.rs`). Without them, a few steps of `accumulate` that double a value would exhaust the memory.
+The limits of values apply to the results of native properties, functions, and interpolation (`within_limits` in `formula/native.rs`). Without them, a few steps of `accumulate` that double a value would exhaust the memory.
 
 #### 18.9c. Examples
 - They are the last step of the validation (`check_examples` in `execution.rs`), so `validate_module` also checks them.

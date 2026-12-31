@@ -13,3 +13,7 @@ authors = ["Meloc Project"]
 meloc-core = { path = "crates/meloc-core" }
 nested-text = "0.1"
 clap = { version = "4", features = ["derive"] }
+
+# Without any optimization, a formula of 100 levels exhausts the stack.
+[profile.dev]
+opt-level = 1

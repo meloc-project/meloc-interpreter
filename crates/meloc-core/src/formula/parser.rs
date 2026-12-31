@@ -52,43 +52,78 @@ pub(crate) enum BinOp {
     Lte,
 }
 
+/// Most levels of a formula or a type. Each parenthesis, call, operation,
+/// `if` or text with interpolations is one level above what it contains.
+/// Formulas are read and calculated recursively, so without a limit the
+/// deepest ones would exhaust the stack.
+pub(crate) const MAX_LEVELS: usize = 100;
+
+pub(crate) fn too_deep() -> MelocDiagnostic {
+    MelocDiagnostic::new(
+        ErrorCode::SyntaxTooDeep,
+        format!(
+            "the limits of this interpreter do not allow it: a formula or a type has at most \
+             {MAX_LEVELS} levels; divide the formula into several derived properties"
+        ),
+    )
+}
+
 pub(crate) fn parse_formula(source: &str) -> Result<Expr> {
+    parse_levels(source).map(|(expr, _)| expr)
+}
+
+/// Parses a formula and counts its levels.
+fn parse_levels(source: &str) -> Result<(Expr, usize)> {
     let tokens = tokenize(source)?;
     let mut parser = Parser::new(tokens);
     let expr = parser.parse_expr()?;
     if parser.pos + 1 != parser.tokens.len() {
         return Err(parser.unexpected("an operation or the end of the formula"));
     }
-    Ok(expr)
+    Ok((expr, parser.levels))
 }
 
 /// Builds a text; an interpolated `{x}` is `x.as-text`.
-fn text_expr(parts: Vec<TextPart>) -> Result<Expr> {
+fn text_expr(parts: Vec<TextPart>) -> Result<(Expr, usize)> {
     let literal = |text| Expr::Literal(RuntimeValue::Text(text));
     if let [TextPart::Literal(text)] = parts.as_slice() {
-        return Ok(literal(text.clone()));
+        return Ok((literal(text.clone()), 0));
     }
+    let mut levels = 0;
     let parts = parts
         .into_iter()
         .map(|part| match part {
             TextPart::Literal(text) => Ok(literal(text)),
-            TextPart::Formula(source) => Ok(Expr::PropertyAccess {
-                base: Box::new(parse_formula(&source)?),
-                name: "as-text".to_string(),
-            }),
+            TextPart::Formula(source) => {
+                let (expr, inner) = parse_levels(&source)?;
+                levels = levels.max(inner);
+                Ok(Expr::PropertyAccess {
+                    base: Box::new(expr),
+                    name: "as-text".to_string(),
+                })
+            }
         })
         .collect::<Result<_>>()?;
-    Ok(Expr::InterpolatedText(parts))
+    Ok((Expr::InterpolatedText(parts), levels + 1))
 }
 
 pub(crate) struct Parser {
     tokens: Vec<Token>,
     pos: usize,
+    /// Expressions being read, one inside another.
+    depth: usize,
+    /// Levels of the last expression read.
+    levels: usize,
 }
 
 impl Parser {
     fn new(tokens: Vec<Token>) -> Self {
-        Self { tokens, pos: 0 }
+        Self {
+            tokens,
+            pos: 0,
+            depth: 0,
+            levels: 0,
+        }
     }
 
     fn peek(&self) -> &Token {
@@ -115,7 +150,28 @@ impl Parser {
     }
 
     fn parse_expr(&mut self) -> Result<Expr> {
-        self.parse_if()
+        self.nested(Self::parse_if)
+    }
+
+    /// Reads an expression that is inside another one.
+    fn nested(&mut self, read: impl FnOnce(&mut Self) -> Result<Expr>) -> Result<Expr> {
+        // the formula itself is not inside another expression
+        if self.depth > MAX_LEVELS {
+            return Err(too_deep());
+        }
+        self.depth += 1;
+        let expr = read(self);
+        self.depth -= 1;
+        expr
+    }
+
+    /// Adds one level above expressions with up to `inner` levels.
+    fn add_level(&mut self, inner: usize) -> Result<()> {
+        self.levels = inner + 1;
+        if self.levels > MAX_LEVELS {
+            return Err(too_deep());
+        }
+        Ok(())
     }
 
     fn parse_if(&mut self) -> Result<Expr> {
@@ -124,10 +180,13 @@ impl Parser {
         {
             self.advance();
             let cond = self.parse_expr()?;
+            let mut inner = self.levels;
             self.expect_ident("then")?;
             let then_branch = self.parse_expr()?;
+            inner = inner.max(self.levels);
             self.expect_ident("else")?;
             let else_branch = self.parse_expr()?;
+            self.add_level(inner.max(self.levels))?;
             return Ok(Expr::If {
                 cond: Box::new(cond),
                 then_branch: Box::new(then_branch),
@@ -142,7 +201,9 @@ impl Parser {
         while let Token::Ident(k) = self.peek().clone() {
             if k == "or" {
                 self.advance();
+                let inner = self.levels;
                 let right = self.parse_and()?;
+                self.add_level(inner.max(self.levels))?;
                 left = Expr::Binary {
                     op: BinOp::Or,
                     left: Box::new(left),
@@ -160,7 +221,9 @@ impl Parser {
         while let Token::Ident(k) = self.peek().clone() {
             if k == "and" {
                 self.advance();
+                let inner = self.levels;
                 let right = self.parse_not()?;
+                self.add_level(inner.max(self.levels))?;
                 left = Expr::Binary {
                     op: BinOp::And,
                     left: Box::new(left),
@@ -177,7 +240,9 @@ impl Parser {
     fn parse_not(&mut self) -> Result<Expr> {
         if matches!(self.peek(), Token::Ident(k) if k == "not") {
             self.advance();
-            return Ok(Expr::Not(Box::new(self.parse_not()?)));
+            let denied = self.nested(Self::parse_not)?;
+            self.add_level(self.levels)?;
+            return Ok(Expr::Not(Box::new(denied)));
         }
         self.parse_equality()
     }
@@ -190,7 +255,9 @@ impl Parser {
             _ => return Ok(left),
         };
         self.advance();
+        let inner = self.levels;
         let right = self.parse_comparison()?;
+        self.add_level(inner.max(self.levels))?;
         if matches!(self.peek(), Token::Equals | Token::NotEquals) {
             return Err(MelocDiagnostic::new(
                 ErrorCode::SyntaxAmbiguousOperation,
@@ -216,7 +283,9 @@ impl Parser {
                 _ => break,
             };
             self.advance();
+            let inner = self.levels;
             let right = self.parse_postfix()?;
+            self.add_level(inner.max(self.levels))?;
             left = Expr::Binary {
                 op,
                 left: Box::new(left),
@@ -231,11 +300,13 @@ impl Parser {
         loop {
             match self.peek().clone() {
                 Token::Dot => {
+                    let inner = self.levels;
                     self.advance();
                     let name = self.expect_ident_value()?;
                     if self.peek() == &Token::LParen {
                         self.advance();
                         let args = self.parse_args()?;
+                        self.add_level(inner.max(self.levels))?;
                         self.expect(&Token::RParen)?;
                         expr = Expr::MethodCall {
                             base: Box::new(expr),
@@ -244,6 +315,7 @@ impl Parser {
                             mutate: false,
                         };
                     } else {
+                        self.add_level(inner)?;
                         expr = Expr::PropertyAccess {
                             base: Box::new(expr),
                             name,
@@ -251,11 +323,13 @@ impl Parser {
                     }
                 }
                 Token::SlashSlash => {
+                    let inner = self.levels;
                     self.advance();
                     let name = self.expect_ident_value()?;
                     if self.peek() == &Token::LParen {
                         self.advance();
                         let args = self.parse_args()?;
+                        self.add_level(inner.max(self.levels))?;
                         self.expect(&Token::RParen)?;
                         expr = Expr::MethodCall {
                             base: Box::new(expr),
@@ -265,6 +339,7 @@ impl Parser {
                         };
                     } else {
                         // mutation of attribute; treat as method with no args
+                        self.add_level(inner)?;
                         expr = Expr::MethodCall {
                             base: Box::new(expr),
                             name,
@@ -278,6 +353,7 @@ impl Parser {
                     if let Expr::Property(name) = expr {
                         self.advance();
                         let args = self.parse_args()?;
+                        self.add_level(self.levels)?;
                         self.expect(&Token::RParen)?;
                         expr = Expr::StructureConstructor { name, args };
                     } else {
@@ -291,6 +367,7 @@ impl Parser {
     }
 
     fn parse_primary(&mut self) -> Result<Expr> {
+        self.levels = 0;
         match self.peek().clone() {
             Token::Number(n) => {
                 self.advance();
@@ -299,11 +376,14 @@ impl Parser {
             }
             Token::Text(parts) => {
                 self.advance();
-                text_expr(parts)
+                let (expr, levels) = text_expr(parts)?;
+                self.levels = levels;
+                Ok(expr)
             }
             Token::LParen => {
                 self.advance();
                 let expr = self.parse_expr()?;
+                self.add_level(self.levels)?;
                 self.expect(&Token::RParen)?;
                 Ok(expr)
             }
@@ -330,9 +410,11 @@ impl Parser {
                 if name == "list" && self.peek() == &Token::LParen {
                     self.advance();
                     let mut items = Vec::new();
+                    let mut inner = 0;
                     if self.peek() != &Token::RParen {
                         loop {
                             items.push(self.parse_expr()?);
+                            inner = inner.max(self.levels);
                             if self.peek() == &Token::Comma {
                                 self.advance();
                                 if self.peek() == &Token::RParen {
@@ -343,6 +425,7 @@ impl Parser {
                             }
                         }
                     }
+                    self.add_level(inner)?;
                     self.expect(&Token::RParen)?;
                     Ok(Expr::ListConstructor(items))
                 } else if name == "none" {
@@ -361,8 +444,11 @@ impl Parser {
         }
     }
 
+    /// Afterwards, `levels` holds the levels of the deepest argument.
     fn parse_args(&mut self) -> Result<Vec<(Option<String>, Expr)>> {
         let mut args = Vec::new();
+        let mut inner = 0;
+        self.levels = 0;
         if self.peek() == &Token::RParen {
             return Ok(args);
         }
@@ -396,6 +482,7 @@ impl Parser {
                 let value = self.parse_expr()?;
                 args.push((None, value));
             }
+            inner = inner.max(self.levels);
             if self.peek() == &Token::Comma {
                 self.advance();
                 if self.peek() == &Token::RParen {
@@ -405,6 +492,7 @@ impl Parser {
                 break;
             }
         }
+        self.levels = inner;
         if saw_named && saw_positional {
             return Err(MelocDiagnostic::new(
                 ErrorCode::SyntaxMixedInputs,

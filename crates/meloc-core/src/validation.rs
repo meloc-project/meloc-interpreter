@@ -3,6 +3,7 @@
 use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use crate::execution::check_examples;
 use crate::formula::order::{calculation_order, constructor_names, dependency_order};
+use crate::formula::parser::{MAX_LEVELS, too_deep};
 use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
 use crate::model::{Calculation, Derived, Module, ResultByOption, Structure};
@@ -526,16 +527,25 @@ fn validate_doctype(doctype: &str) -> Result<()> {
             format!("invalid version in doctype: '{version}'"),
         ));
     }
-    if version != SPEC_VERSION {
+    if !is_supported(version) {
         return Err(MelocDiagnostic::new(
             ErrorCode::VersionUnsupported,
             format!(
                 "the module follows version {version} of the specification, \
-             but this interpreter only supports {SPEC_VERSION}"
+             but this interpreter only supports {SPEC_VERSION} and the versions compatible with it"
             ),
         ));
     }
     Ok(())
+}
+
+/// Whether a module of `version` works as in `SPEC_VERSION` (spec §10). Below
+/// 1.0, only the patch number can change. A pre-release has to be the same one.
+fn is_supported(version: &str) -> bool {
+    let without_build = version.split('+').next().unwrap_or(version);
+    let minor = |version: &str| version.rsplit_once('.').map(|(minor, _)| minor.to_string());
+    without_build == SPEC_VERSION
+        || (!without_build.contains('-') && minor(without_build) == minor(SPEC_VERSION))
 }
 
 /// Semantic Versioning 2.0.0: `MAJOR.MINOR.PATCH[-pre-release][+build]`.
@@ -744,6 +754,8 @@ fn validate_type_expr_with_names(
 struct TypeParser<'a> {
     input: &'a str,
     pos: usize,
+    /// Lists being read, one inside another.
+    depth: usize,
     structure_names: &'a std::collections::BTreeSet<String>,
 }
 
@@ -752,6 +764,7 @@ impl<'a> TypeParser<'a> {
         Self {
             input,
             pos: 0,
+            depth: 0,
             structure_names,
         }
     }
@@ -778,7 +791,12 @@ impl<'a> TypeParser<'a> {
                 ));
             }
             self.pos += 1;
+            if self.depth == MAX_LEVELS {
+                return Err(too_deep());
+            }
+            self.depth += 1;
             self.parse_type()?;
+            self.depth -= 1;
             if self.peek() != Some(')') {
                 return Err(MelocDiagnostic::new(
                     ErrorCode::DeclarationInvalidType,

@@ -21,10 +21,26 @@ fn validates_hello() {
 
 #[test]
 fn rejects_other_specification_versions() {
-    for version in ["0.0.0", "0.1.1", "0.2.0", "1.0.0", "0.1.0-alpha"] {
+    for version in [
+        "0.0.0",
+        "0.2.0",
+        "1.0.0",
+        "1.1.0",
+        "0.10.0",
+        "0.1.0-alpha",
+        "0.1.1-rc.1",
+    ] {
         let source = format!("doctype: meloc@{version}/module\nname: hello\n");
         let err = validate_module(&parse_module(&source).unwrap()).unwrap_err();
         assert!(err.message.contains("only supports 0.1.0"), "{err}");
+    }
+}
+
+#[test]
+fn accepts_compatible_specification_versions() {
+    for version in ["0.1.0", "0.1.1", "0.1.12", "0.1.0+build.5"] {
+        let source = format!("doctype: meloc@{version}/module\nname: hello\n");
+        validate_module(&parse_module(&source).unwrap()).unwrap();
     }
 }
 

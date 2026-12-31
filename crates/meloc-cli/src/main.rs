@@ -16,7 +16,8 @@ evaluation are supported.
 
 const LIMITS: &str = "Limits: a formula builds lists of up to 1 000 000 items, including the nested ones, \
 texts of up to 10 000 000 bytes, and numbers of up to about 300 000 decimal digits, \
-written with up to 300 000 decimals, or 10 000 that repeat.";
+written with up to 300 000 decimals, or 10 000 that repeat. \
+A formula or a type has up to 100 levels, one inside another.";
 
 const FILE_LONG_HELP: &str = r#"
 Path to a `.meloc` module in NestedText format, with `doctype` as its first field.

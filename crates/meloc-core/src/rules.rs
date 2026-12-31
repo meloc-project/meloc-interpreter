@@ -1,7 +1,7 @@
 //! Value rules: the `rules` field of properties and outputs (spec §5.1).
 
 use crate::error::{ErrorCode, MelocDiagnostic, Result};
-use crate::formula::parser::{Expr, parse_formula};
+use crate::formula::parser::{Expr, MAX_LEVELS, parse_formula, too_deep};
 use crate::formula::types::Type;
 use crate::value::RuntimeValue;
 use num_rational::BigRational;
@@ -56,6 +56,10 @@ impl Rules {
             return Ok(Self::default());
         }
         let invalid = |code: ErrorCode, message: String| Err(MelocDiagnostic::new(code, message));
+        // the type is validated later, so it may still be too deep to read
+        if type_expr.matches(['(', '?']).count() > 2 * MAX_LEVELS + 1 {
+            return Err(too_deep());
+        }
         let mut base = Type::parse(type_expr);
         if let Type::Optional(inner) = base {
             base = *inner;
