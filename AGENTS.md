@@ -364,7 +364,7 @@ Justification: the type is the only thing that says whether a value may be missi
 - Select names share their scope with the module properties and cannot match a structure name.
 - An option is read as `player.x`. The name of the select alone is not a value.
 - `.as-text`: property that returns the name of the option. A select output is printed as `player.x`.
-- Options are equal only to the same option of the same select.
+- Options are equal only to the same option of the same select. Comparing them with a text or with an option of another select is an error.
 
 #### 18.5. Derived properties
 - `derived` is calculated after `static` and `inputs`, before `output`.
@@ -602,7 +602,7 @@ The special values for indicating value existence are specified with the keyword
 There are three operation categories:
 
 - Logic: `and`, `or`, `not`. They only work with assertions. `and` and `or` skip their right side when the left one decides. `not` denies the whole equality or comparison that follows it: `not a = b` is `not (a = b)`. On the right side it needs parentheses: `a = (not b)`. Chained equalities (`a = b = c`) need parentheses.
-- Equality: `=`, `!=`. They work with any kind of value, including none/some.
+- Equality: `=`, `!=`. Both sides must have the same type, optional or not (`comparable` in `formula/types.rs`). Any value can be compared with none/some.
 - Comparison: `>`, `>=`, `<=`, `<`. They only work with numbers.
 
 ### 17.OLD. Logic statements

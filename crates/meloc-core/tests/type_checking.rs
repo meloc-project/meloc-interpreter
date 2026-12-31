@@ -134,7 +134,19 @@ fn well_typed_formulas_validate_and_execute() {
         ("text", "author.name", "Ada"),
         ("text?", "author.nick", "none"),
         ("number", "origin.values.sum", "7"),
-        ("assertion", "title = 5", "no"),
+        // equality: the same type, optional or not, and always `none` and `some`
+        ("assertion", "name = title", "no"),
+        ("assertion", "title = none", "no"),
+        ("assertion", "title = \"\"", "no"),
+        ("assertion", "5 = some", "yes"),
+        ("assertion", "none = none", "yes"),
+        ("assertion", "full = numbers", "no"),
+        ("assertion", "list(1, none) = list(1, 2)", "no"),
+        ("assertion", "names = list(none)", "no"),
+        ("assertion", "numbers = list()", "no"),
+        ("number", "names.count-filtered(it = \"Ada\")", "1"),
+        ("assertion", "author.nick = title", "no"),
+        ("assertion", "origin = point(3, 4)", "yes"),
     ] {
         let m = module(type_expr, formula);
         let result = execute_module(&m, &BTreeMap::new())
@@ -208,6 +220,38 @@ fn badly_typed_formulas_are_rejected_during_validation() {
         ("number", "5//round"),
     ] {
         error(type_expr, formula);
+    }
+}
+
+#[test]
+fn values_of_different_types_cannot_be_compared() {
+    for formula in [
+        "1 = \"a\"",
+        "1 != \"a\"",
+        "title = 5",
+        "name = 5",
+        "is-active = 1",
+        "numbers = 1",
+        "numbers = names",
+        "list(1) = list(\"a\")",
+        "list(list(1)) = list(1)",
+        "origin = author",
+        "origin.x = author.name",
+        "names.get(1) = 1",
+        "numbers.count-filtered(it = \"1\") = 0",
+        "numbers.every(it != \"1\")",
+        "(1 = 1) = 1",
+        // also where it would never be calculated
+        "no and 1 = \"a\"",
+        "if yes then yes else 1 = \"a\"",
+    ] {
+        let err = error("assertion", formula);
+        assert!(
+            err.starts_with(
+                "error[type/mismatch]: output: an equality needs two values of the same type"
+            ),
+            "{formula}: {err}"
+        );
     }
 }
 

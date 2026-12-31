@@ -67,9 +67,6 @@ fn options_are_values() {
         ("assertion", "first = player.o", "no"),
         ("assertion", "first != player.o", "yes"),
         ("assertion", "first = some", "yes"),
-        // options of different selects are never equal
-        ("assertion", "player.x = color.x", "no"),
-        ("assertion", "player.x = \"x\"", "no"),
         ("player", "opening.by", "player.o"),
         ("assertion", "move(player.o) = opening", "yes"),
         ("number", "board.count-filtered(it = first)", "2"),
@@ -107,6 +104,17 @@ fn options_can_be_provided_as_inputs() {
 fn incorrect_uses_are_rejected() {
     for (type_expr, formula, message) in [
         ("player", "player.z", "available options: x, o"),
+        // options are only compared with options of the same select
+        (
+            "assertion",
+            "player.x = color.x",
+            "but found [player] and [color]",
+        ),
+        (
+            "assertion",
+            "first = \"x\"",
+            "write an option of the select, such as 'player.x'",
+        ),
         (
             "player",
             "player",

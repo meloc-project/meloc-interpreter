@@ -256,7 +256,7 @@ fn chained_equalities_need_parentheses() {
         );
     }
     for (source, expected) in [
-        ("(1 = 1) = 1", "no"),
+        ("(1 = 1) = no", "no"),
         ("(1 = 1) = yes", "yes"),
         ("1 = 1 and 1 = 1", "yes"),
         ("yes = (1 = 1)", "yes"),

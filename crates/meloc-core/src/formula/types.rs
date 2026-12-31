@@ -393,8 +393,7 @@ fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
         Expr::Binary { op, left, right } => {
             match op {
                 BinOp::Equals | BinOp::NotEquals => {
-                    infer(left, env)?;
-                    infer(right, env)?;
+                    comparable(infer(left, env)?, infer(right, env)?, env)?;
                 }
                 BinOp::And => {
                     expect(&Type::Assertion, left, "a logic operation", env)?;
@@ -418,6 +417,29 @@ fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
             Ok(Type::Assertion)
         }
     }
+}
+
+/// Two values can only be equal when their types are compatible. Any value can
+/// be compared with `none` and `some`.
+fn comparable(left: Type, right: Type, env: &TypeEnv) -> Result<()> {
+    if left == Type::Some || right == Type::Some || left.clone().unify(right.clone()).is_some() {
+        return Ok(());
+    }
+    let hint = match (left.without_optional(), right.without_optional()) {
+        (Type::Named(name), Type::Text) | (Type::Text, Type::Named(name)) => env
+            .selects
+            .get(&name)
+            .and_then(|select| select.options.first())
+            .map(|option| format!("; write an option of the select, such as '{name}.{option}'"))
+            .unwrap_or_default(),
+        _ => String::new(),
+    };
+    invalid(
+        ErrorCode::TypeMismatch,
+        format!(
+            "an equality needs two values of the same type, but found [{left}] and [{right}]{hint}"
+        ),
+    )
 }
 
 fn expect(expected: &Type, expr: &Expr, place: &str, env: &TypeEnv) -> Result<()> {
