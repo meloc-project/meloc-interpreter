@@ -3,6 +3,7 @@
 use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use crate::value::{RuntimeValue, decimals};
 use num_rational::BigRational;
+use unicode_normalization::{UnicodeNormalization, is_nfc};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::evaluator::{
@@ -689,6 +690,11 @@ const MAX_BITS: u64 = 1_000_000;
 /// Rejects the results that are too big. Without it, a few steps of
 /// `accumulate` that double a value would exhaust the memory.
 pub(crate) fn within_limits(value: RuntimeValue) -> Result<RuntimeValue> {
+    let value = match value {
+        // joining two texts can put a letter next to its accent
+        RuntimeValue::Text(text) => RuntimeValue::Text(unified(text)),
+        value => value,
+    };
     match &value {
         RuntimeValue::Number(n) => check_number(n)?,
         RuntimeValue::Text(s) => check_text(s.len())?,
@@ -885,6 +891,16 @@ fn with_thousand_separators(n: &BigRational) -> String {
     match frac_part {
         Some(frac) => format!("{sign}{grouped}.{frac}"),
         None => format!("{sign}{grouped}"),
+    }
+}
+
+/// Writes in a single way (NFC) the characters that can be encoded in several,
+/// such as `é`, so that texts that look the same for that reason are equal.
+pub(crate) fn unified(text: String) -> String {
+    if is_nfc(&text) {
+        text
+    } else {
+        text.nfc().collect()
     }
 }
 

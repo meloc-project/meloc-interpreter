@@ -522,7 +522,7 @@ Numbers provide the following native properties and functions:
 
 ### 13.OLD. Texts
 
-The base type for texts is specified with the keyword `text` and admits any sequence of UTF-8 characters: `Hello, Meloc! 🍑`. Equality operations are allowed and are performed in the most literal sense, where `"hello" = " hello "` resolves `no`. The empty text is another way to write `none`: `"" = none` resolves `yes`, and only `text?` admits it.
+The base type for texts is specified with the keyword `text` and admits any sequence of UTF-8 characters: `Hello, Meloc! 🍑`. Equality operations are allowed and are performed in the most literal sense, where `"hello" = " hello "` resolves `no`. The empty text is another way to write `none`: `"" = none` resolves `yes`, and only `text?` admits it. Every text is kept in NFC, so that characters with several encodings, such as `é`, are always equal (`unified` in `formula/native.rs`).
 
 The following rules can be added for any number property or output:
 

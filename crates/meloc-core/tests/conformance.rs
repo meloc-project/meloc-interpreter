@@ -320,7 +320,8 @@ fn characters_are_what_a_person_sees() {
             "{text}"
         );
         let list = formula("list(text)", &format!("\"{text}b\".as-list")).unwrap();
-        assert_eq!(list, format!("list({text}, b)"));
+        let written = if text == "n\u{303}" { "ñ" } else { text };
+        assert_eq!(list, format!("list({written}, b)"));
         run(&format!(
             "static:\n  -\n    name: a\n    type: text\n    value: \"{text}\"\n    rules:\n      count: 1\n"
         ))
@@ -427,4 +428,38 @@ fn a_converted_text_must_be_checked_before_using_it() {
         .unwrap(),
         "list(1)"
     );
+}
+
+#[test]
+fn characters_with_several_encodings_are_unified() {
+    // the first `é` is one code point, and the second one is a letter and an accent
+    for expr in [
+        "\"Jos\u{e9}\" = \"Jose\u{301}\"",
+        "list(\"Jos\u{e9}\").contains(\"Jose\u{301}\")",
+        "\"Jose\u{301}\".contains(\"\u{e9}\")",
+        "not \"Jose\u{301}\".starts-with(\"Jose\")",
+        "\"Jose\u{301}\".replace(\"\u{e9}\", \"e\") = \"Jose\"",
+        "\"ae\u{301}b\".split(\"\u{e9}\").count = 2",
+        "\"{1.as-text}e\u{301}\" = \"1\u{e9}\"",
+        // texts that only need it after joining them
+        "\"Jose\".add(\"\u{301}\") = \"Jos\u{e9}\"",
+        "list(\"Jose\", \"\u{301}\").as-text = \"Jos\u{e9}\"",
+        "list(\"e\", \"e\").join-as-text(\"\u{301}\") = \"\u{e9}e\"",
+        "\"Josx\".replace(\"x\", \"e\u{301}\") = \"Jos\u{e9}\"",
+        // other alphabets
+        "\"\u{1112}\u{1161}\u{11ab}\" = \"\u{d55c}\"",
+        "\"\u{212b}\" = \"\u{c5}\"",
+        // different characters are not unified, even if they look alike
+        "\"\u{410}\" != \"A\"",
+        "\"a\u{a0}b\" != \"a b\"",
+        "\"\u{fb01}n\" != \"fin\"",
+    ] {
+        assert_eq!(formula("assertion", expr).as_deref(), Ok("yes"), "{expr}");
+    }
+    assert_eq!(formula("text", "\"Jose\u{301}\"").unwrap(), "Jos\u{e9}");
+
+    let module = parse_module("doctype: meloc@0.1.0/module\nname: t\ninputs:\n  -\n    name: a\n    type: text\noutput:\n  type: text\n  formula: a\n").unwrap();
+    let inputs = BTreeMap::from([("a".to_string(), "\"Jose\u{301}\"".to_string())]);
+    let output = execute_module(&module, &inputs).unwrap().output.unwrap();
+    assert_eq!(output.to_text(), "Jos\u{e9}");
 }

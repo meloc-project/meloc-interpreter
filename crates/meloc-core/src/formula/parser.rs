@@ -85,7 +85,7 @@ fn parse_levels(source: &str) -> Result<(Expr, usize)> {
 
 /// Builds a text; an interpolated `{x}` is `x.as-text`.
 fn text_expr(parts: Vec<TextPart>) -> Result<(Expr, usize)> {
-    let literal = |text| Expr::Literal(RuntimeValue::Text(text));
+    let literal = |text: String| Expr::Literal(RuntimeValue::Text(super::native::unified(text)));
     if let [TextPart::Literal(text)] = parts.as_slice() {
         return Ok((literal(text.clone()), 0));
     }
