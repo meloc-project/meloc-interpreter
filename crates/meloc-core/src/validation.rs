@@ -25,6 +25,7 @@ const RESERVED_WORDS: &[&str] = &[
     "none",
     "not",
     "or",
+    "outer-it",
     "some",
     "then",
     "yes",

@@ -503,6 +503,16 @@ output:
         &[],
     ),
     (
+        "type/compared-with-itself",
+        r#"doctype: meloc@0.1.0/module
+name: t
+output:
+  type: number
+  formula: list(1, 2).count-filtered(it = it)
+"#,
+        &[],
+    ),
+    (
         "type/missing-input",
         r#"doctype: meloc@0.1.0/module
 name: t

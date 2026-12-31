@@ -95,6 +95,7 @@ error_codes! {
     TypeMissingOption = "type/missing-option",
     TypeUnknownConstructor = "type/unknown-constructor",
     TypeItNotAvailable = "type/it-not-available",
+    TypeComparedWithItself = "type/compared-with-itself",
     TypeMissingInput = "type/missing-input",
     TypeUnknownInput = "type/unknown-input",
     TypeRepeatedInput = "type/repeated-input",

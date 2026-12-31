@@ -472,7 +472,7 @@ Some attributes/functions can modify or mutate the value itself. This is called 
 
 Some functions available in lists expect an **it expression** instead of inputs. This means that the function iterates all items in the list and lets the user evaluate an assertion for each item, represented by the keyword `it`. Examples: `list("peach", "raspberry").filter(it.starts-with("p"))` returns `list("peach")`.
 
-Nesting it expressions is possible, but each `it` is local to the function call that introduces it, and nested it expressions shadow rather than inherit an outer it; therefore, an inner it can never reference the it of an enclosing function call.
+Nesting it expressions is possible, but each `it` is local to the function call that introduces it, and nested it expressions shadow rather than inherit an outer it; therefore, an inner it can never reference the it of an enclosing function call. The reserved word `outer-it` represents the item of the it expression right outside the current one: `cart.transform(prices.count-filtered(it.code = outer-it.code))`. It only reaches one level, and comparing a property with itself, such as `it.code = it.code`, is an error (`type/compared-with-itself`).
 
 `accumulate` receives an initial value (`start`) and an it expression (`step`) that returns the next one. Inside `step`, the reserved word `accumulated` holds the value calculated so far: `list(0.9, 0.8).accumulate(100, accumulated.multiply(it))` returns `72`.
 

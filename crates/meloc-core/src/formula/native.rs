@@ -375,7 +375,7 @@ pub(crate) fn call_method(
             let mut keyed = Vec::new();
             for item in items {
                 let mut item_ctx = ctx.clone();
-                item_ctx.it = Some(item.clone());
+                item_ctx.outer_it = item_ctx.it.replace(item.clone());
                 keyed.push((as_number(&eval(key, &item_ctx)?)?, item.clone()));
             }
             // both sorts are stable: ties keep their order
@@ -399,7 +399,7 @@ pub(crate) fn call_method(
             let mut accumulated = eval(start, ctx)?;
             for item in items {
                 let mut item_ctx = ctx.clone();
-                item_ctx.it = Some(item.clone());
+                item_ctx.outer_it = item_ctx.it.replace(item.clone());
                 item_ctx.accumulated = Some(accumulated);
                 accumulated = eval(step, &item_ctx)?;
             }
@@ -423,7 +423,7 @@ pub(crate) fn call_method(
             let mut total = 0usize;
             for item in items {
                 let mut new_ctx = ctx.clone();
-                new_ctx.it = Some(item.clone());
+                new_ctx.outer_it = new_ctx.it.replace(item.clone());
                 let value = eval(expr, &new_ctx)?;
                 total = total.saturating_add(size(&value));
                 check_items(total)?;
@@ -442,7 +442,7 @@ pub(crate) fn call_method(
             let mut all = true;
             for item in items {
                 let mut new_ctx = ctx.clone();
-                new_ctx.it = Some(item.clone());
+                new_ctx.outer_it = new_ctx.it.replace(item.clone());
                 if !as_assertion(&eval(cond_expr, &new_ctx)?)? {
                     all = false;
                     break;
@@ -531,7 +531,7 @@ fn matching_items(
     let mut result = Vec::new();
     for item in items {
         let mut item_ctx = ctx.clone();
-        item_ctx.it = Some(item.clone());
+        item_ctx.outer_it = item_ctx.it.replace(item.clone());
         if as_assertion(&eval(cond, &item_ctx)?)? {
             result.push(item.clone());
         }

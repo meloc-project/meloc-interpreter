@@ -23,6 +23,8 @@ pub struct EvalContext {
     /// Derived properties already evaluated, in declaration order.
     pub deriveds: BTreeMap<String, RuntimeValue>,
     pub it: Option<RuntimeValue>,
+    /// The `it` of the it expression that contains the current one.
+    pub outer_it: Option<RuntimeValue>,
     /// What the closest `accumulate` has calculated so far.
     pub accumulated: Option<RuntimeValue>,
 }
@@ -39,6 +41,7 @@ impl EvalContext {
             selects: BTreeMap::new(),
             deriveds: BTreeMap::new(),
             it: None,
+            outer_it: None,
             accumulated: None,
         }
     }
@@ -55,6 +58,7 @@ impl EvalContext {
             selects: BTreeMap::new(),
             deriveds: BTreeMap::new(),
             it: None,
+            outer_it: None,
             accumulated: None,
         }
     }
@@ -147,6 +151,13 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
                     MelocDiagnostic::new(
                         ErrorCode::TypeItNotAvailable,
                         "'it' is not available here",
+                    )
+                })
+            } else if name == "outer-it" {
+                ctx.outer_it.clone().ok_or_else(|| {
+                    MelocDiagnostic::new(
+                        ErrorCode::TypeItNotAvailable,
+                        "'outer-it' is not available here",
                     )
                 })
             } else if name == "accumulated" {

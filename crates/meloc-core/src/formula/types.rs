@@ -202,6 +202,7 @@ pub(crate) struct TypeEnv<'a> {
     pub(crate) structures: &'a BTreeMap<String, Structure>,
     pub(crate) selects: BTreeMap<String, Select>,
     it: Option<Type>,
+    outer_it: Option<Type>,
     accumulated: Option<Type>,
     /// What is known about the properties already checked with `= some`, by
     /// their full name: `phone`, `it` or `it.note`.
@@ -215,6 +216,7 @@ impl<'a> TypeEnv<'a> {
             structures,
             selects: selects_by_name(selects),
             it: None,
+            outer_it: None,
             accumulated: None,
             checked: BTreeMap::new(),
         }
@@ -229,8 +231,15 @@ impl<'a> TypeEnv<'a> {
     /// that was known about the outer one is valid.
     fn with_it(&self, item: Type) -> Self {
         let mut env = self.clone();
+        env.forget("outer-it");
+        // what was known about `it` is now known about `outer-it`
+        for (name, known) in &self.checked {
+            if name == "it" || name.starts_with("it.") {
+                env.checked.insert(format!("outer-{name}"), known.clone());
+            }
+        }
         env.forget("it");
-        env.it = Some(item);
+        env.outer_it = env.it.replace(item);
         env
     }
 
@@ -312,6 +321,12 @@ fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
         Expr::Literal(value) => Ok(Type::of_value(value).expect("literals have a single type")),
         Expr::Property(name) if name == "it" => env.it.clone().ok_or_else(|| {
             MelocDiagnostic::new(ErrorCode::TypeItNotAvailable, "'it' is not available here")
+        }),
+        Expr::Property(name) if name == "outer-it" => env.outer_it.clone().ok_or_else(|| {
+            MelocDiagnostic::new(
+                ErrorCode::TypeItNotAvailable,
+                "'outer-it' is only available in an it expression inside another one",
+            )
         }),
         Expr::Property(name) if name == "accumulated" => env.accumulated.clone().ok_or_else(|| {
             MelocDiagnostic::new(
@@ -410,6 +425,9 @@ fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
                     expect(&Type::Number, right, "a comparison", env)?;
                 }
             }
+            if !matches!(op, BinOp::And | BinOp::Or) {
+                not_with_itself(left, right, env)?;
+            }
             Ok(Type::Assertion)
         }
         Expr::Not(inner) => {
@@ -454,6 +472,24 @@ fn expect(expected: &Type, expr: &Expr, place: &str, env: &TypeEnv) -> Result<()
     invalid(
         expected.error_code(&actual),
         format!("{place} expects [{expected}], but found [{actual}]{hint}"),
+    )
+}
+
+/// Comparing a property with itself always gives the same result. It is easy
+/// to do in nested it expressions, where `it` hides the outer one.
+fn not_with_itself(left: &Expr, right: &Expr, env: &TypeEnv) -> Result<()> {
+    let Some(name) = full_name(left).filter(|name| full_name(right).as_ref() == Some(name)) else {
+        return Ok(());
+    };
+    let uses_it = env.outer_it.is_some() && (name == "it" || name.starts_with("it."));
+    let hint = if uses_it {
+        format!("; to use the item of the outer list, write 'outer-{name}'")
+    } else {
+        String::new()
+    };
+    invalid(
+        ErrorCode::TypeComparedWithItself,
+        format!("'{name}' is compared with itself, so the result is always the same{hint}"),
     )
 }
 
