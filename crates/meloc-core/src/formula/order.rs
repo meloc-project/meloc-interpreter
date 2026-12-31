@@ -7,9 +7,12 @@ use super::parser::{Expr, parse_formula};
 use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use std::collections::BTreeMap;
 
-/// Returns the positions of `properties`, given as name and formula, in the
+/// Returns the positions of `properties`, given as name and formulas, in the
 /// order in which they must be calculated. `field` is only used in errors.
-pub(crate) fn calculation_order(field: &str, properties: &[(&str, &str)]) -> Result<Vec<usize>> {
+pub(crate) fn calculation_order(
+    field: &str,
+    properties: &[(&str, Vec<&str>)],
+) -> Result<Vec<usize>> {
     let positions: BTreeMap<&str, usize> = properties
         .iter()
         .enumerate()
@@ -17,10 +20,10 @@ pub(crate) fn calculation_order(field: &str, properties: &[(&str, &str)]) -> Res
         .collect();
     let uses: Vec<Vec<usize>> = properties
         .iter()
-        .map(|(_, formula)| {
+        .map(|(_, formulas)| {
             let mut used = Vec::new();
             // an incorrect formula is reported by the type checker
-            if let Ok(expr) = parse_formula(formula) {
+            for expr in formulas.iter().flat_map(|f| parse_formula(f)) {
                 collect_properties(&expr, &mut |name| {
                     used.extend(positions.get(name));
                 });

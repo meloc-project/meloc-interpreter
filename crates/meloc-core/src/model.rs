@@ -78,8 +78,37 @@ pub struct Derived {
     pub type_expr: String,
     pub rules: Rules,
     pub access: StaticAccess,
-    /// Raw formula expression producing the derived value.
-    pub formula: String,
+    pub calculation: Calculation,
+}
+
+/// How a derived property gets its value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Calculation {
+    /// Raw formula expression.
+    Formula(String),
+    ResultByOption(ResultByOption),
+}
+
+/// One result for each option of a select (spec §4.8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResultByOption {
+    /// Name of the property that holds the option.
+    pub property: String,
+    /// Raw formula expressions by option, and by `none` if it is optional.
+    pub results: Vec<(String, String)>,
+}
+
+impl Calculation {
+    /// The formulas that the property depends on.
+    pub(crate) fn formulas(&self) -> Vec<&str> {
+        match self {
+            Calculation::Formula(formula) => vec![formula],
+            Calculation::ResultByOption(table) => std::iter::once(&table.property)
+                .chain(table.results.iter().map(|(_, formula)| formula))
+                .map(String::as_str)
+                .collect(),
+        }
+    }
 }
 
 /// A named enumeration declared in the module's `selects` field.

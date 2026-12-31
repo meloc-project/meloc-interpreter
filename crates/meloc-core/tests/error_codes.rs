@@ -64,6 +64,60 @@ display-name:
         &[],
     ),
     (
+        "field/incompatible",
+        r#"doctype: meloc@0.1.0/module
+name: t
+selects:
+  -
+    name: player
+    options:
+      - x
+      - o
+static:
+  -
+    name: turn
+    type: player
+    value: player.x
+derived:
+  -
+    name: a
+    type: number
+    formula: 1
+    result-by-option:
+      property: turn
+      results:
+        x: 1
+        o: 2
+"#,
+        &[],
+    ),
+    (
+        "type/missing-option",
+        r#"doctype: meloc@0.1.0/module
+name: t
+selects:
+  -
+    name: player
+    options:
+      - x
+      - o
+static:
+  -
+    name: turn
+    type: player
+    value: player.x
+derived:
+  -
+    name: a
+    type: number
+    result-by-option:
+      property: turn
+      results:
+        x: 1
+"#,
+        &[],
+    ),
+    (
         "field/wrong-shape",
         r#"doctype: meloc@0.1.0/module
 name: t

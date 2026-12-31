@@ -2,8 +2,8 @@
 
 use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use crate::model::{
-    Derived, Example, Input, Module, Output, Select, Static, StaticAccess, Structure,
-    StructureProperty,
+    Calculation, Derived, Example, Input, Module, Output, ResultByOption, Select, Static,
+    StaticAccess, Structure, StructureProperty,
 };
 use crate::rules::Rules;
 use crate::validation::{item_place, validate_safe_name};
@@ -333,6 +333,7 @@ fn parse_derived(pairs: &[(String, Value)]) -> Result<Derived> {
     let mut type_expr = None;
     let mut access = StaticAccess::Open;
     let mut formula = None;
+    let mut table = None;
     let mut intention = None;
 
     for (key, value) in pairs {
@@ -342,6 +343,10 @@ fn parse_derived(pairs: &[(String, Value)]) -> Result<Derived> {
             "rules" => rules = parse_texts(value, "rules")?,
             "access" => access = parse_access(value)?,
             "formula" => formula = Some(as_text(value, "formula")?),
+            "result-by-option" => {
+                let pairs = as_pairs(value, "result-by-option")?;
+                table = Some(parse_result_by_option(pairs)?);
+            }
             "intention" => intention = parse_intention(value)?,
             other => return Err(unknown(other)),
         }
@@ -349,13 +354,47 @@ fn parse_derived(pairs: &[(String, Value)]) -> Result<Derived> {
 
     let name = name.ok_or_else(|| missing("name"))?;
     let type_expr = type_expr.ok_or_else(|| missing("type"))?;
+    let calculation = match (formula, table) {
+        (Some(formula), None) => Calculation::Formula(formula),
+        (None, Some(table)) => Calculation::ResultByOption(table),
+        (Some(_), Some(_)) => {
+            return Err(invalid(
+                ErrorCode::FieldIncompatible,
+                "fields 'formula' and 'result-by-option' cannot be used together",
+            ));
+        }
+        (None, None) => {
+            return Err(invalid(
+                ErrorCode::FieldMissing,
+                "missing required field 'formula' or 'result-by-option'",
+            ));
+        }
+    };
     Ok(Derived {
         intention,
         name,
         rules: Rules::parse(&type_expr, &rules)?,
         type_expr,
         access,
-        formula: formula.ok_or_else(|| missing("formula"))?,
+        calculation,
+    })
+}
+
+fn parse_result_by_option(pairs: &[(String, Value)]) -> Result<ResultByOption> {
+    let mut property = None;
+    let mut results = None;
+
+    for (key, value) in pairs {
+        match key.as_str() {
+            "property" => property = Some(as_text(value, "property")?),
+            "results" => results = Some(parse_texts(value, "results")?),
+            other => return Err(unknown(other)),
+        }
+    }
+
+    Ok(ResultByOption {
+        property: property.ok_or_else(|| missing("property"))?,
+        results: results.ok_or_else(|| missing("results"))?,
     })
 }
 

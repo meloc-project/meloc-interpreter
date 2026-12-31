@@ -5,7 +5,7 @@ use crate::execution::check_examples;
 use crate::formula::order::{calculation_order, dependency_order};
 use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
-use crate::model::{Derived, Module, Structure};
+use crate::model::{Calculation, Derived, Module, ResultByOption, Structure};
 use crate::native::{NATIVES, STRUCTURE};
 use crate::value::RuntimeValue;
 use std::collections::BTreeMap;
@@ -63,7 +63,7 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
     let formulas: Vec<_> = module
         .statics
         .iter()
-        .map(|p| (p.name.as_str(), p.value.as_str()))
+        .map(|p| (p.name.as_str(), vec![p.value.as_str()]))
         .collect();
     for position in calculation_order("static", &formulas)? {
         let property = &module.statics[position];
@@ -98,12 +98,76 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
     Ok(statics)
 }
 
+/// Checks that a table has exactly one result for each option of its select,
+/// and one for `none` when the property is optional.
+fn check_result_by_option(table: &ResultByOption, env: &TypeEnv) -> Result<()> {
+    let property = &table.property;
+    let invalid = |code, message| Err(MelocDiagnostic::new(code, message));
+    let Some(type_) = env.properties.get(property) else {
+        return invalid(
+            ErrorCode::TypeUnknownProperty,
+            format!("'property' must be the name of a property, but '{property}' is not"),
+        );
+    };
+    let (inner, is_optional) = match type_ {
+        Type::Optional(inner) => (&**inner, true),
+        other => (other, false),
+    };
+    let select = match inner {
+        Type::Named(name) => env.selects.get(name),
+        _ => None,
+    };
+    let Some(select) = select else {
+        return invalid(
+            ErrorCode::TypeMismatch,
+            format!(
+                "'property' must hold an option of a select, but '{property}' is type [{type_}]"
+            ),
+        );
+    };
+    let expected: Vec<&str> = is_optional
+        .then_some("none")
+        .into_iter()
+        .chain(select.options.iter().map(String::as_str))
+        .collect();
+    if let Some((option, _)) = table
+        .results
+        .iter()
+        .find(|(option, _)| !expected.contains(&option.as_str()))
+    {
+        let reason = if option == "none" {
+            format!("'{property}' is never none, so it needs no result for it")
+        } else {
+            format!(
+                "select '{}' has no option '{option}'; available options: {}",
+                select.name,
+                select.options.join(", ")
+            )
+        };
+        return invalid(ErrorCode::TypeUnknownOption, reason);
+    }
+    let missing: Vec<&str> = expected
+        .into_iter()
+        .filter(|option| !table.results.iter().any(|(name, _)| name == option))
+        .collect();
+    if !missing.is_empty() {
+        return invalid(
+            ErrorCode::TypeMissingOption,
+            format!(
+                "'results' needs one for each value of '{property}'; missing: {}",
+                missing.join(", ")
+            ),
+        );
+    }
+    Ok(())
+}
+
 /// The derived properties in the order in which they must be calculated.
 pub(crate) fn deriveds_in_order(module: &Module) -> Result<Vec<&Derived>> {
     let formulas: Vec<_> = module
         .derived
         .iter()
-        .map(|d| (d.name.as_str(), d.formula.as_str()))
+        .map(|d| (d.name.as_str(), d.calculation.formulas()))
         .collect();
     let order = calculation_order("derived", &formulas)?;
     Ok(order.into_iter().map(|p| &module.derived[p]).collect())
@@ -285,7 +349,9 @@ fn validate(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
         }
         validate_type_expr_with_names(&derived.type_expr, &type_names)
             .map_err(|err| err.within(&format!("derived '{}'", derived.name)))?;
-        if derived.formula.trim().is_empty() {
+        if let Calculation::Formula(formula) = &derived.calculation
+            && formula.trim().is_empty()
+        {
             return Err(MelocDiagnostic::new(
                 ErrorCode::FieldEmpty,
                 format!("field 'formula' must not be empty"),
@@ -294,13 +360,19 @@ fn validate(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
         }
     }
     for derived in deriveds_in_order(module)? {
-        check_formula_type(
-            &format!("derived '{}'", derived.name),
-            "formula",
-            &derived.formula,
-            &derived.type_expr,
-            &env,
-        )?;
+        let place = format!("derived '{}'", derived.name);
+        match &derived.calculation {
+            Calculation::Formula(formula) => {
+                check_formula_type(&place, "formula", formula, &derived.type_expr, &env)?;
+            }
+            Calculation::ResultByOption(table) => {
+                check_result_by_option(table, &env).map_err(|err| err.within(&place))?;
+                for (option, formula) in &table.results {
+                    let place = format!("{place}, result '{option}'");
+                    check_formula_type(&place, "formula", formula, &derived.type_expr, &env)?;
+                }
+            }
+        }
         env.declare(&derived.name, &derived.type_expr);
     }
 

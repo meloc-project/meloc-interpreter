@@ -5,7 +5,7 @@ use crate::formula::evaluator::values_equal;
 use crate::formula::native::check_writable;
 use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
-use crate::model::{Example, Module, StaticAccess, Structure};
+use crate::model::{Calculation, Example, Module, StaticAccess, Structure};
 use crate::validation::{
     check_formula_type, deriveds_in_order, item_place, validate_module_with_statics,
 };
@@ -183,8 +183,26 @@ fn calculate(
             EvalContext::with_statics(resolved.clone(), statics.clone(), structures.clone())
                 .with_selects(&module.selects);
         ctx.deriveds = deriveds.clone();
-        let value = evaluate_formula(&derived.formula, &ctx)
-            .map_err(|err| err.within(&format!("derived '{}'", derived.name)))?;
+        let place = format!("derived '{}'", derived.name);
+        let value = match &derived.calculation {
+            Calculation::Formula(formula) => {
+                evaluate_formula(formula, &ctx).map_err(|err| err.within(&place))?
+            }
+            Calculation::ResultByOption(table) => {
+                let option = match evaluate_formula(&table.property, &ctx) {
+                    Ok(RuntimeValue::Option { option, .. }) => option,
+                    Ok(_) => "none".to_string(),
+                    Err(err) => return Err(err.within(&place)),
+                };
+                let (_, formula) = table
+                    .results
+                    .iter()
+                    .find(|(name, _)| *name == option)
+                    .expect("validation requires a result for each option");
+                evaluate_formula(formula, &ctx)
+                    .map_err(|err| err.within(&format!("{place}, result '{option}'")))?
+            }
+        };
         if !crate::validation::value_matches_type(&value, &derived.type_expr) {
             if let Some(detail) = crate::validation::list_item_mismatch(&value, &derived.type_expr)
             {
