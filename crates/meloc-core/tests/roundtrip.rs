@@ -60,40 +60,25 @@ fn list_roundtrip() {
 #[test]
 fn repeating_decimal_roundtrip_and_canonicalization() {
     let ctx = EvalContext::new(BTreeMap::new(), BTreeMap::new());
-    for source in [
-        "0.3...",
-        "0.33...",
-        "0.333...",
-        "3.3...",
-        "0.142857...",
-        "-0.3...",
+    for (source, written) in [
+        ("0.(3)", "0.(3)"),
+        ("0.(33)", "0.(3)"),
+        ("0.3(3)", "0.(3)"),
+        ("3.(3)", "3.(3)"),
+        ("-0.(3)", "-0.(3)"),
+        ("0.(142857)", "0.(142857)"),
+        ("0.1(6)", "0.1(6)"),
+        ("0.(16)", "0.(16)"),
+        ("0.0(90)", "0.(09)"),
+        ("0.(9)", "1"),
+        ("0.0(9)", "0.1"),
+        ("0.10(9)", "0.11"),
+        ("0.(0)", "0"),
     ] {
         let value = evaluate_formula(source, &ctx).unwrap();
+        assert_eq!(value.to_meloc(), written, "{source}");
         roundtrip(value);
     }
-    assert_eq!(
-        evaluate_formula("0.33...", &ctx).unwrap().to_meloc(),
-        "0.3..."
-    );
-    assert_eq!(evaluate_formula("0.9...", &ctx).unwrap().to_meloc(), "1");
-    assert_eq!(evaluate_formula("0.09...", &ctx).unwrap().to_meloc(), "0.1");
-    assert_eq!(
-        evaluate_formula("0.099...", &ctx).unwrap().to_meloc(),
-        "0.1"
-    );
-    assert_eq!(
-        evaluate_formula("0.0909...", &ctx).unwrap().to_meloc(),
-        "0.09..."
-    );
-    assert_eq!(
-        evaluate_formula("0.109...", &ctx).unwrap().to_meloc(),
-        "0.11"
-    );
-    assert_eq!(evaluate_formula("0.0...", &ctx).unwrap().to_meloc(), "0");
-    assert_eq!(
-        evaluate_formula("0.16...", &ctx).unwrap().to_meloc(),
-        "0.16..."
-    );
 }
 
 #[test]

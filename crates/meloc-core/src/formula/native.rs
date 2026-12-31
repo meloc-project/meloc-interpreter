@@ -869,7 +869,7 @@ fn as_number(v: &RuntimeValue) -> Result<BigRational> {
 
 /// Formats a number with thousand separators following ISO 80000-1: groups of
 /// three digits in the integer part separated by a space; sign and fractional
-/// part (including canonical repeating form) are preserved unchanged.
+/// part (including the decimals that repeat) are preserved unchanged.
 fn with_thousand_separators(n: &BigRational) -> String {
     let text = RuntimeValue::Number(n.clone()).to_text();
     let (sign, rest) = if let Some(rest) = text.strip_prefix('-') {

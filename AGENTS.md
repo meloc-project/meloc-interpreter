@@ -492,7 +492,7 @@ Assertions provide only the following native property:
 
 The base type for numbers is specified with the keyword `number` and admits any rational number: `5`, `-3`, or `8.75`. Equality operations are allowed and are performed in the most natural sense, where `5.00 = 5` resolves `yes`.
 
-Numbers are exact rationals: arithmetic never rounds implicitly, and `1.divide(3)` keeps one third as its exact value. Fractions are not number literals; non-terminating decimals are written in canonical repeating form, where `0.3...` means 0.333..., `0.9... = 1`, and `0.09... = 0.1`.
+Numbers are exact rationals: arithmetic never rounds implicitly, and `1.divide(3)` keeps one third as its exact value. Fractions are not number literals; the decimals that repeat endlessly are written between parentheses: `0.1(6)` is one sixth, and `0.(16)` is 16 divided by 99. `...` is an error that suggests the parentheses, because it does not say which decimals repeat.
 
 The following rules can be added for any number property or output:
 

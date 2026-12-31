@@ -473,11 +473,11 @@ pub fn parse_rational(s: &str) -> Result<BigRational> {
         )
     };
 
-    // Repeating decimals: `0.3...` means 0.333..., `0.33...` the same value.
+    // Repeating decimals: `0.1(6)` means 0.1666...
     // Fraction syntax like `1/3` is not accepted in Meloc.
-    let (repeating, body) = match original.strip_suffix("...") {
-        Some(rest) => (true, rest),
-        None => (false, original),
+    let (body, repetend) = match original.split_once('(') {
+        Some((body, rest)) => (body, Some(rest.strip_suffix(')').ok_or_else(invalid)?)),
+        None => (original, None),
     };
 
     let (int_part, frac_part) = match body.split_once('.') {
@@ -496,80 +496,28 @@ pub fn parse_rational(s: &str) -> Result<BigRational> {
     };
     let is_digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
     let has_point = body.contains('.');
-    if !is_digits(int_digits) || (has_point || repeating) && !is_digits(frac_part) {
+    let valid_decimals = match repetend {
+        // the repeating part can go right after the point
+        Some(repetend) => {
+            has_point && is_digits(repetend) && (frac_part.is_empty() || is_digits(frac_part))
+        }
+        None => !has_point || is_digits(frac_part),
+    };
+    if !is_digits(int_digits) || !valid_decimals {
         return Err(invalid());
     }
 
-    let whole = num_bigint::BigInt::from_str(int_digits).map_err(|_| invalid())?;
-
-    let rational = if repeating {
-        // `0.9...`, `0.99...` => 1; `0.09...`, `0.099...` => 1/10.
-        // A non-repeating prefix before `...` is preserved. If the digits
-        // already contain a repeated block, use its shortest length.
-        let (prefix, repetend) = split_repeating_digits(frac_part);
-        let prefix_len = prefix.len();
-        let repetend_len = repetend.len();
-        let prefix_value = if prefix.is_empty() {
-            num_bigint::BigInt::from(0)
-        } else {
-            num_bigint::BigInt::from_str(prefix).map_err(|_| invalid())?
-        };
-        let repetend_value = num_bigint::BigInt::from_str(repetend).map_err(|_| invalid())?;
-        let scale = num_bigint::BigInt::from(10u32).pow(prefix_len as u32);
-        let repetend_denominator = (num_bigint::BigInt::from(10u32).pow(repetend_len as u32)
-            - num_bigint::BigInt::from(1))
-            * &scale;
-        BigRational::new(whole, num_bigint::BigInt::from(1))
-            + BigRational::new(prefix_value, scale.clone())
-            + BigRational::new(repetend_value, repetend_denominator)
-    } else if frac_part.is_empty() {
-        BigRational::new(whole, num_bigint::BigInt::from(1))
-    } else {
-        let numerator_str = format!("{int_digits}{frac_part}");
-        let numerator = num_bigint::BigInt::from_str(&numerator_str).map_err(|_| invalid())?;
-        let denominator = num_bigint::BigInt::from(10u32).pow(frac_part.len() as u32);
-        BigRational::new(numerator, denominator)
-    };
+    let whole = |digits: &str| num_bigint::BigInt::from_str(digits).map_err(|_| invalid());
+    let power = |digits: &str| num_bigint::BigInt::from(10u32).pow(digits.len() as u32);
+    let mut rational = BigRational::new(
+        whole(&format!("{int_digits}{frac_part}"))?,
+        power(frac_part),
+    );
+    if let Some(repetend) = repetend {
+        // `0.(9)` is 1, and `0.0(9)` is 0.1
+        let nines = power(repetend) - num_bigint::BigInt::from(1);
+        rational += BigRational::new(whole(repetend)?, nines * power(frac_part));
+    }
 
     Ok(if sign < 0 { -rational } else { rational })
-}
-
-fn split_repeating_digits(frac: &str) -> (&str, &str) {
-    // Choose the shortest repetend; prefer an explicitly repeated block.
-    let len = frac.len();
-    // `not_repeated` puts already-repeated blocks first; then shortest k; then smallest prefix.
-    let mut best: Option<(bool, usize, usize)> = None;
-    for k in 1..=len {
-        for p in 0..=(len.saturating_sub(k)) {
-            let region_len = len - p;
-            if region_len < k || !region_len.is_multiple_of(k) {
-                continue;
-            }
-            let rep = &frac[p..p + k];
-            let mut matches = true;
-            let mut i = p + k;
-            while i < len {
-                if &frac[i..i + k] != rep {
-                    matches = false;
-                    break;
-                }
-                i += k;
-            }
-            if !matches {
-                continue;
-            }
-            let repeated = region_len > k;
-            let candidate = (!repeated, k, p);
-            if best.is_none() || candidate < best.unwrap() {
-                best = Some(candidate);
-            }
-        }
-    }
-    if let Some((_, k, p)) = best {
-        (&frac[..p], &frac[p..p + k])
-    } else {
-        // Fallback: repeat only the last digit after a non-repeating prefix.
-        let (prefix, last) = frac.split_at(len - 1);
-        (prefix, last)
-    }
 }

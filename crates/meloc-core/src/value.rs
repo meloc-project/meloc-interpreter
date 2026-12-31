@@ -104,7 +104,7 @@ const MAX_DECIMALS: usize = 300_000;
 const MAX_REPEATING: usize = 10_000;
 
 /// Writes a number in Meloc syntax: terminating decimals are exact, and
-/// non-terminating ones use the canonical repeating form `0.3...`. A number
+/// the decimals that repeat go between parentheses, as in `0.1(6)`. A number
 /// with too many decimals is written as the division that calculates it.
 fn number_to_text(n: &BigRational) -> String {
     let sign = if n.numer().is_negative() { "-" } else { "" };
@@ -125,8 +125,11 @@ fn number_to_text(n: &BigRational) -> String {
     let zeros = "0".repeat((places + 1).saturating_sub(digits.len()));
     let digits = zeros + &digits;
     let (whole, decimals) = digits.split_at(digits.len() - places);
-    let end = if repeating > 0 { "..." } else { "" };
-    format!("{sign}{whole}.{decimals}{end}")
+    let (fixed, repeating) = decimals.split_at(fixed);
+    if repeating.is_empty() {
+        return format!("{sign}{whole}.{fixed}");
+    }
+    format!("{sign}{whole}.{fixed}({repeating})")
 }
 
 /// How many decimals a number has before the ones that repeat, and how many

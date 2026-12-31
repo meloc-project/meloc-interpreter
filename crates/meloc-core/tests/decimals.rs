@@ -17,7 +17,11 @@ fn long_division(numerator: u64, denominator: u64) -> String {
     match (digits.is_empty(), rest) {
         (true, _) => whole.to_string(),
         (_, 0) => format!("{whole}.{digits}"),
-        _ => format!("{whole}.{digits}..."),
+        _ => {
+            let start = seen.iter().position(|r| *r == rest).unwrap();
+            let (fixed, repeating) = digits.split_at(start);
+            format!("{whole}.{fixed}({repeating})")
+        }
     }
 }
 
@@ -95,6 +99,34 @@ fn the_longest_decimals_can_be_written() {
     assert_eq!(written, long_division(1, 9967));
     assert!(run("number", "1.divide(10007)").is_err());
     assert_eq!(run("number", "2.power(-300000)").unwrap().len(), 300_002);
+}
+
+#[test]
+fn written_numbers_are_read_as_the_same_number() {
+    for denominator in 1..=120 {
+        for numerator in [1, 7, 16, 1000] {
+            let written = long_division(numerator, denominator);
+            let formula = format!("{written} = {numerator}.divide({denominator})");
+            assert_eq!(
+                run("assertion", &formula).as_deref(),
+                Ok("yes"),
+                "{formula}"
+            );
+        }
+    }
+}
+
+#[test]
+fn different_numbers_are_written_differently() {
+    assert_eq!(run("number", "1.divide(6)").as_deref(), Ok("0.1(6)"));
+    assert_eq!(run("number", "16.divide(99)").as_deref(), Ok("0.(16)"));
+}
+
+#[test]
+fn dots_do_not_say_which_decimals_repeat() {
+    let err = run("number", "0.16...").unwrap_err();
+    assert!(err.starts_with("error[syntax/unexpected-token]"), "{err}");
+    assert!(err.contains("0.1(6)"), "{err}");
 }
 
 #[test]

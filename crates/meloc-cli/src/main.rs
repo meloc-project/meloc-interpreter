@@ -26,7 +26,7 @@ The file must have the same name as the module.
 
 const INPUT_LONG_HELP: &str = r#"
 Provide a module input as NAME=VALUE. Repeat the option once per input.
-VALUE is a Meloc expression: text needs quotes, number uses `5`/`-8.75`/`0.3...`,
+VALUE is a Meloc expression: text needs quotes, number uses `5`/`-8.75`/`0.(3)`,
 assertion uses `yes`/`no`, an option uses `select.option`, optional values may use `none`, lists use `list(...)`.
 "#;
 

@@ -16,7 +16,7 @@ cargo build --release
 meloc FILE.meloc [--input name=value]...
 ```
 
-The module source is NestedText, `doctype` must come first, and the file must have the same name as the module: `hello.meloc` for `name: hello`. Input values are Meloc expressions: `"text"`, `5`, `-8.75`, `0.3...`, `yes`, `no`, `none`, `list(1, 2, 3)`. Output prints in Meloc syntax.
+The module source is NestedText, `doctype` must come first, and the file must have the same name as the module: `hello.meloc` for `name: hello`. Input values are Meloc expressions: `"text"`, `5`, `-8.75`, `0.(3)`, `yes`, `no`, `none`, `list(1, 2, 3)`. Output prints in Meloc syntax.
 
 Example:
 

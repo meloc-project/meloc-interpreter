@@ -79,7 +79,7 @@ pub const NATIVES: &[NativeDef] = &[
         name: "as-text",
         kind: NativeKind::Property,
         signature: "number.as-text → text",
-        summary: "Text form: terminating decimals, or canonical repeating form.",
+        summary: "Text form; the decimals that repeat go between parentheses, as in 0.(3).",
         example: "1.divide(3).as-text",
     },
     NativeDef {

@@ -366,13 +366,15 @@ fn as_number_only_reads_the_form_of_numbers() {
         ("-5", "-5"),
         ("05", "5"),
         ("8.75", "8.75"),
-        ("-0.3...", "-0.3..."),
+        ("-0.(3)", "-0.(3)"),
+        ("0.1(6)", "0.1(6)"),
     ] {
         let result = formula("number", &format!("\"{text}\".as-number"));
         assert_eq!(result.expect(text), expected);
     }
     for text in [
-        ".", "-", "+", "-.", "5.", ".5", "+5", "--5", "+-5", "...", "5...", "1.2.3", "1/2", "٣",
+        ".", "-", "+", "-.", "5.", ".5", "+5", "--5", "+-5", "...", "5...", "0.3...", "5(3)",
+        "0.()", "0.(3", "0.3)", "0.(3)4", "0.(-3)", "1.2.3", "1/2", "٣",
     ] {
         let err = formula("number", &format!("\"{text}\".as-number")).expect_err(text);
         assert_eq!(err.code, ErrorCode::ValueNotANumber, "{text}");

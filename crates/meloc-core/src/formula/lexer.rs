@@ -78,23 +78,32 @@ pub(crate) fn tokenize(source: &str) -> Result<Vec<Token>> {
             while pos < chars.len() && chars[pos].is_ascii_digit() {
                 pos += 1;
             }
-            // consume a decimal point only if a digit follows; otherwise '.' is property access
-            if pos < chars.len()
-                && chars[pos] == '.'
-                && pos + 1 < chars.len()
-                && chars[pos + 1].is_ascii_digit()
-            {
+            let digit = |at: usize| chars.get(at).is_some_and(char::is_ascii_digit);
+            let repeats = |at: usize| chars.get(at) == Some(&'(') && digit(at + 1);
+            // a decimal point needs digits or a repeating part after it;
+            // otherwise '.' is a property access
+            if chars.get(pos) == Some(&'.') && (digit(pos + 1) || repeats(pos + 1)) {
                 pos += 1;
-                while pos < chars.len() && chars[pos].is_ascii_digit() {
+                while digit(pos) {
                     pos += 1;
                 }
-                // repeating decimal notation: 0.3..., 3.3...
-                if pos + 2 < chars.len()
-                    && chars[pos] == '.'
-                    && chars[pos + 1] == '.'
-                    && chars[pos + 2] == '.'
-                {
-                    pos += 3;
+                // repeating decimals: 0.(3), 0.1(6)
+                if repeats(pos) {
+                    pos += 1;
+                    while digit(pos) {
+                        pos += 1;
+                    }
+                    if chars.get(pos) == Some(&')') {
+                        pos += 1;
+                    }
+                } else if chars[pos..].starts_with(&['.', '.', '.']) {
+                    let number: String = chars[start..pos].iter().collect();
+                    return Err(MelocDiagnostic::new(
+                        ErrorCode::SyntaxUnexpectedToken,
+                        format!(
+                            "'...' does not say which decimals of {number} repeat: write them between parentheses, such as '0.1(6)'"
+                        ),
+                    ));
                 }
             }
             tokens.push(Token::Number(chars[start..pos].iter().collect()));
