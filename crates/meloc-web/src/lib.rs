@@ -1,0 +1,156 @@
+//! The Meloc interpreter for web browsers, compiled to WebAssembly.
+//!
+//! The page writes a request in the memory of the module and reads a JSON
+//! answer from it, so no binding generator is needed:
+//!
+//! ```text
+//! cargo build --release --target wasm32-unknown-unknown -p meloc-web
+//! ```
+
+use meloc_core::{Module, RuntimeValue, execute_module, parse_module};
+use std::collections::BTreeMap;
+
+/// Reserves memory for a request of `length` bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn reserve(length: usize) -> *mut u8 {
+    Box::into_raw(vec![0u8; length].into_boxed_slice()).cast()
+}
+
+/// Answers a request and frees it. The answer starts with its length, in four
+/// little-endian bytes, and MUST be freed with `release`.
+///
+/// # Safety
+/// `request` must come from `reserve`, called with the same `length`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn run(request: *mut u8, length: usize) -> *mut u8 {
+    let request = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(request, length)) };
+    let answer = answer(&String::from_utf8_lossy(&request));
+    let mut bytes = (answer.len() as u32).to_le_bytes().to_vec();
+    bytes.extend(answer.into_bytes());
+    Box::into_raw(bytes.into_boxed_slice()).cast()
+}
+
+/// Frees an answer of `length` bytes, including the four of its length.
+///
+/// # Safety
+/// `answer` must come from `run`, and it must not be used again.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn release(answer: *mut u8, length: usize) {
+    drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(answer, length)) });
+}
+
+/// Executes a module. The request has its source, and the name and the value of
+/// each input, separated by null characters.
+pub fn answer(request: &str) -> String {
+    let mut parts = request.split('\0');
+    let source = parts.next().unwrap_or_default();
+    let mut inputs = BTreeMap::new();
+    while let (Some(name), Some(value)) = (parts.next(), parts.next()) {
+        inputs.insert(name.to_string(), value.to_string());
+    }
+    let module = match parse_module(source) {
+        Ok(module) => module,
+        // its inputs are unknown, so the page keeps the ones it had
+        Err(err) => return format!("{{\"error\":{}}}", json(&err.to_string())),
+    };
+    let result = match execute_module(&module, &inputs) {
+        Ok(result) => match result.output {
+            Some(RuntimeValue::Text(text)) => format!("\"output\":{}", json(&text)),
+            Some(value) => format!("\"output\":{}", json(&value.to_meloc())),
+            None => "\"output\":null".to_string(),
+        },
+        Err(err) => format!("\"error\":{}", json(&err.to_string())),
+    };
+    format!("{{{result},\"inputs\":[{}]}}", describe_inputs(&module))
+}
+
+fn describe_inputs(module: &Module) -> String {
+    let inputs: Vec<String> = module
+        .inputs
+        .iter()
+        .map(|input| {
+            let select = input.type_expr.trim().trim_end_matches('?');
+            let options: Vec<String> = module
+                .selects
+                .iter()
+                .filter(|s| s.name == select)
+                .flat_map(|s| {
+                    s.options.iter().map(|option| {
+                        let label = s
+                            .display_names
+                            .iter()
+                            .flatten()
+                            .find(|(name, _)| name == option)
+                            .map_or(option, |(_, label)| label);
+                        let value = format!("{}.{option}", s.name);
+                        format!("{{\"value\":{},\"label\":{}}}", json(&value), json(label))
+                    })
+                })
+                .collect();
+            format!(
+                "{{\"name\":{},\"label\":{},\"type\":{},\"intention\":{},\"options\":[{}]}}",
+                json(&input.name),
+                json(input.display_name.as_ref().unwrap_or(&input.name)),
+                json(input.type_expr.trim()),
+                input.intention.as_deref().map_or("null".to_string(), json),
+                options.join(",")
+            )
+        })
+        .collect();
+    inputs.join(",")
+}
+
+fn json(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if c < ' ' => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MODULE: &str = "doctype: meloc@0.1.0/module\nname: t\ninputs:\n  -\n    name: kind\n    display-name: Tipo\n    type: customer?\nselects:\n  -\n    name: customer\n    options:\n      - regular\n      - member\n    display-names:\n      regular: Normal\n      member: Socio\noutput:\n  type: text\n  formula: if kind = some then \"a\\n\\\"{kind}\\\"\" else \"none\"\n";
+
+    #[test]
+    fn answers_with_the_output_and_the_inputs() {
+        assert_eq!(
+            answer(&format!("{MODULE}\0kind\0customer.member")),
+            "{\"output\":\"a\\u000a\\\"member\\\"\",\"inputs\":[{\"name\":\"kind\",\"label\":\"Tipo\",\"type\":\"customer?\",\"intention\":null,\"options\":[{\"value\":\"customer.regular\",\"label\":\"Normal\"},{\"value\":\"customer.member\",\"label\":\"Socio\"}]}]}"
+        );
+        assert!(answer(MODULE).starts_with("{\"output\":\"none\""));
+    }
+
+    #[test]
+    fn answers_with_the_error() {
+        // the inputs are known when the module can be read
+        let error = answer(&format!("{MODULE}\0kind\0customer.other"));
+        assert!(error.starts_with("{\"error\":\"error["), "{error}");
+        assert!(error.contains("\"inputs\":[{"), "{error}");
+        let error = answer("name: t");
+        assert!(error.contains("field/doctype-not-first"), "{error}");
+        assert!(!error.contains("inputs"), "{error}");
+    }
+
+    #[test]
+    fn a_request_goes_through_the_memory() {
+        let request = MODULE.as_bytes();
+        unsafe {
+            let memory = reserve(request.len());
+            std::ptr::copy_nonoverlapping(request.as_ptr(), memory, request.len());
+            let result = run(memory, request.len());
+            let length = u32::from_le_bytes(*result.cast::<[u8; 4]>()) as usize;
+            let text = std::slice::from_raw_parts(result.add(4), length);
+            assert_eq!(std::str::from_utf8(text).unwrap(), answer(MODULE));
+            release(result, length + 4);
+        }
+    }
+}

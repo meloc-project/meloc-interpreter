@@ -1,6 +1,6 @@
 # meloc-interpreter
 
-Rust interpreter for Meloc modules. It supports version 0.1.0 of the specification. MVP scope: immutable `static`, `inputs`, `derived`, `output`, `selects`, `structures`, `rules`, `intention`, `examples`, formula evaluation, type checking, and deterministic values (`assertion`, `number`, `text`, `list`, `none/some`). `data`, operations, actions, mutation, REPL/eval/batch, `info/check/fmt`, `--explain`, WASM, and external publishing are left to separate branches or future work.
+Rust interpreter for Meloc modules. It supports version 0.1.0 of the specification. MVP scope: immutable `static`, `inputs`, `derived`, `output`, `selects`, `structures`, `rules`, `intention`, `examples`, formula evaluation, type checking, and deterministic values (`assertion`, `number`, `text`, `list`, `none/some`). `data`, operations, actions, mutation, REPL/eval/batch, `info/check/fmt`, `--explain`, and external publishing are left to separate branches or future work.
 
 ## Build
 
@@ -48,7 +48,18 @@ examples:
         output: "Hello, Ada!"
 ```
 
-Tests:
+## Web browsers
+
+`crates/meloc-web` is the interpreter compiled to WebAssembly. It needs the `wasm32-unknown-unknown` target of Rust:
+
+```bash
+cargo build --release --target wasm32-unknown-unknown -p meloc-web
+```
+
+The page reserves memory for a request with `reserve`, executes it with `run`, and frees the answer with `release`. The request and the answer are described in [`lib.rs`](crates/meloc-web/src/lib.rs).
+
+## Tests
+
 
 ```bash
 cargo test

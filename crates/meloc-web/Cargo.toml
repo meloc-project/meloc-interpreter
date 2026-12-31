@@ -1,0 +1,15 @@
+[package]
+name = "meloc-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+description = "The Meloc interpreter for web browsers."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+meloc-core = { workspace = true }

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/meloc-core", "crates/meloc-cli"]
+members = ["crates/meloc-core", "crates/meloc-cli", "crates/meloc-web"]
 
 [workspace.package]
 version = "0.1.0"
