@@ -274,7 +274,7 @@ fn results_that_grow_too_much_are_rejected() {
         ),
         (
             "text?",
-            r#"repeated-list(1, 60).accumulate(nothing, if accumulated = some then accumulated.replace-all("a", accumulated) else "aa")"#,
+            r#"repeated-list(1, 60).accumulate(nothing, if accumulated = some then accumulated.replace("a", accumulated) else "aa")"#,
         ),
         (
             "text",

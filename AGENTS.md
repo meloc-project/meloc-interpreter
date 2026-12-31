@@ -542,8 +542,6 @@ Texts provide the following native properties and functions:
 - `ends-with(text: text) → assertion`: checks if the text ends with the exact specified text. Returns an assertion.
 - `lowercase → text`: returns the text in lowercase.
 - `replace(occurrence: text, replacement: text?, count: number?) → text?`: replaces all occurrences, or at most `count`; `count: 1` replaces only the first occurrence. An empty `replacement` removes the occurrences.
-- `replace-all(occurrence: text, replacement: text?) → text?`: replaces every occurrence of the specified text by the specified replacement.
-- `replace-first(occurrence: text, replacement: text?) → text?`: replaces only the first occurrence of the specified text by the specified replacement.
 - `spaces-collapsed → text`: collapses every run of whitespace into a single space.
 - `split(by: text) → list(text?)`: splits the text into a list of texts.
 - `starts-with(text: text) → assertion`: checks if the text starts with the exact specified text. Returns an assertion.
@@ -570,7 +568,6 @@ Lists provide the following native properties and functions:
 
 - `accumulate(start: U, step: it expression) → U`: returns the result of updating a value once per item, in order.
 - `add(item: T) → list(T)`: returns a copy with the item appended; the item must match the list’s item type.
-- `as-list → list(T)`: returns a copy of the list itself.
 - `as-text → text`: joins the items without a separator, converting non-text items.
 - `contains(item: T) → assertion`: checks whether any item equals the given one.
 - `count → number`: returns the number of items in the list.
@@ -583,7 +580,6 @@ Lists provide the following native properties and functions:
 - `join-as-text(separator: text) → text`: joins the items using the separator, converting non-text items.
 - `lowest → number`: returns the lowest item; all items must be numbers.
 - `replace(occurrence: T, replacement: T, count: number?) → list(T)`: returns a copy replacing all matches, or at most `count`; `count: 1` replaces only the first matching item.
-- `replace-all(occurrence: T, replacement: T) → list(T)`: returns a copy with every matching item replaced.
 - `reverse → list(T)`: returns a copy with the items in reverse order.
 - `set(index: number, value: T) → list(T)`: returns a copy with the value located in the specified position replaced. The first position is always `1`.
 - `sort-ascending(it expression) → list(T)`: returns a copy sorted by a number, lowest first. Ties keep their order.

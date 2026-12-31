@@ -143,9 +143,9 @@ fn text_native_properties_and_functions() {
         ("\"hello\".starts-with(\"he\")", "yes"),
         ("\"a\".add(\"b\")", "ab"),
         ("\"a\".add(text: \"b\")", "ab"),
-        ("\"hello\".replace-first(\"l\", \"L\")", "heLlo"),
+        ("\"hello\".replace(\"l\", \"L\", 1)", "heLlo"),
         (
-            "\"hello\".replace-first(occurrence: \"l\", replacement: \"L\")",
+            "\"hello\".replace(occurrence: \"l\", replacement: \"L\", count: 1)",
             "heLlo",
         ),
         ("\"a,b\".split(\",\")", "list(a, b)"),
@@ -172,7 +172,6 @@ fn list_native_properties_and_functions() {
         ("list(1, 2, 3).count-filtered(it.is-odd)", "2"),
         ("list(1, 2, 3).count-filtered(it > 5)", "0"),
         ("list(1, 2).as-text", "12"),
-        ("list(1, 2).as-list", "list(1, 2)"),
         ("list(1, 2).join-as-text(\", \")", "1, 2"),
         ("list(1, 2).add(3)", "list(1, 2, 3)"),
         ("list(1, 2).add(item: 3)", "list(1, 2, 3)"),
@@ -374,15 +373,14 @@ fn replace_can_limit_count_and_aliases_work() {
             r#""banana".replace(occurrence: "a", replacement: "o", count: 2)"#,
             "bonona",
         ),
-        (r#""banana".replace-first("a", "o")"#, "bonana"),
-        (r#""banana".replace-all("a", "o")"#, "bonono"),
+        (r#""banana".replace("a", "o", 1)"#, "bonana"),
         ("list(1, 1, 2, 1).replace(1, 9)", "list(9, 9, 2, 9)"),
         ("list(1, 1, 2, 1).replace(1, 9, 1)", "list(9, 1, 2, 1)"),
         (
             "list(1, 1, 2, 1).replace(occurrence: 1, replacement: 9, count: 2)",
             "list(9, 9, 2, 1)",
         ),
-        ("list(1, 1, 2, 1).replace-all(1, 9)", "list(9, 9, 2, 9)"),
+        ("list(1, 1, 2, 1).replace(1, 9)", "list(9, 9, 2, 9)"),
     ];
     for (expr, expected) in cases {
         assert_valid(expr, expected);
@@ -403,8 +401,8 @@ fn empty_texts_and_lists_are_none() {
         r#""  ".trimmed"#,
         r#""a".replace("a", "")"#,
         r#""a".replace("a", none)"#,
-        r#""a".replace-all("a")"#,
-        r#""a".replace-first(occurrence: "a")"#,
+        r#""a".replace("a")"#,
+        r#""a".replace(occurrence: "a", count: 1)"#,
         "list(1, 2).filter(it > 5)",
     ];
     for expr in none {
@@ -426,4 +424,16 @@ fn none_is_not_converted_into_text() {
     assert_invalid("list(\"a\", \"b\").join-as-text(\"\")");
     assert_invalid("list(\"a\", none).as-text");
     assert_invalid("\"Hello, {none}!\"");
+}
+
+#[test]
+fn there_is_only_one_way_to_replace() {
+    for formula in [
+        r#""a".replace-all("a", "b")"#,
+        r#""a".replace-first("a", "b")"#,
+        "list(1).replace-all(1, 2)",
+        "list(1).as-list",
+    ] {
+        assert_invalid(formula);
+    }
 }

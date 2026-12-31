@@ -295,27 +295,11 @@ pub const NATIVES: &[NativeDef] = &[
     },
     NativeDef {
         type_name: TEXT,
-        name: "replace-first",
-        kind: NativeKind::Function,
-        signature: "text.replace-first(occurrence: text, replacement: text?) → text?",
-        summary: "Alias for replace with count: 1; replace only the first occurrence.",
-        example: "\"hello\".replace-first(\"l\", \"L\")",
-    },
-    NativeDef {
-        type_name: TEXT,
         name: "replace",
         kind: NativeKind::Function,
         signature: "text.replace(occurrence: text, replacement: text?, count: number?) → text?",
         summary: "Replace all occurrences, or at most count; count: 1 replaces first.",
         example: "\"banana\".replace(\"a\", \"o\", count: 1)",
-    },
-    NativeDef {
-        type_name: TEXT,
-        name: "replace-all",
-        kind: NativeKind::Function,
-        signature: "text.replace-all(occurrence: text, replacement: text?) → text?",
-        summary: "Alias for replace-all; replace every occurrence.",
-        example: "\"banana\".replace-all(\"a\", \"o\")",
     },
     NativeDef {
         type_name: TEXT,
@@ -341,14 +325,6 @@ pub const NATIVES: &[NativeDef] = &[
         signature: "list.reverse → list(T)",
         summary: "Copy with items in reverse order.",
         example: "list(1, 2).reverse",
-    },
-    NativeDef {
-        type_name: LIST,
-        name: "as-list",
-        kind: NativeKind::Property,
-        signature: "list.as-list → list(T)",
-        summary: "Copy of the list itself.",
-        example: "list(1, 2).as-list",
     },
     NativeDef {
         type_name: LIST,
@@ -390,14 +366,6 @@ pub const NATIVES: &[NativeDef] = &[
         signature: "list.replace(occurrence: T, replacement: T, count: number?) → list(T)",
         summary: "Copy replacing all matches, or at most count; count: 1 replaces first.",
         example: "list(1, 1, 2).replace(1, 9, count: 1)",
-    },
-    NativeDef {
-        type_name: LIST,
-        name: "replace-all",
-        kind: NativeKind::Function,
-        signature: "list.replace-all(occurrence: T, replacement: T) → list(T)",
-        summary: "Copy with every matching item replaced.",
-        example: "list(1, 1, 2).replace-all(1, 9)",
     },
     NativeDef {
         type_name: LIST,

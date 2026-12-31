@@ -111,7 +111,6 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
                 reversed.reverse();
                 Ok(RuntimeValue::List(reversed))
             }
-            "as-list" => Ok(RuntimeValue::List(items.clone())),
             "as-text" => Ok(RuntimeValue::Text(join_items(items, "")?)),
             _ => Err(MelocDiagnostic::new(
                 ErrorCode::TypeUnknownMember,
@@ -325,12 +324,6 @@ pub(crate) fn call_method(
                 )),
             }
         }
-        (RuntimeValue::Text(s), "replace-first") => {
-            let occurrence = eval_arg(args, "occurrence", 0, ctx)?;
-            let occurrence = as_text(&occurrence)?;
-            let replacement = replacement_text(args, ctx)?;
-            replaced_text(s, &occurrence, &replacement, 1)
-        }
         (RuntimeValue::Text(s), "replace") => {
             let occurrence = eval_arg(args, "occurrence", 0, ctx)?;
             let occurrence = as_text(&occurrence)?;
@@ -340,12 +333,6 @@ pub(crate) fn call_method(
                 Some(count) => replacement_count(&count)?,
             };
             replaced_text(s, &occurrence, &replacement, count)
-        }
-        (RuntimeValue::Text(s), "replace-all") => {
-            let occurrence = eval_arg(args, "occurrence", 0, ctx)?;
-            let occurrence = as_text(&occurrence)?;
-            let replacement = replacement_text(args, ctx)?;
-            replaced_text(s, &occurrence, &replacement, usize::MAX)
         }
         (RuntimeValue::Text(s), "lowercase") => Ok(RuntimeValue::Text(s.to_lowercase())),
         (RuntimeValue::Text(s), "uppercase") => Ok(RuntimeValue::Text(s.to_uppercase())),
@@ -377,19 +364,6 @@ pub(crate) fn call_method(
             check_item(items, &value, "set")?;
             let mut new_items = items.clone();
             new_items[index] = value;
-            Ok(RuntimeValue::List(new_items))
-        }
-        (RuntimeValue::List(items), "replace-all") => {
-            let occurrence = eval_arg(args, "occurrence", 0, ctx)?;
-            let replacement = eval_arg(args, "replacement", 1, ctx)?;
-            let mut new_items = items.clone();
-            for item in &mut new_items {
-                if values_equal(item, &occurrence) {
-                    *item = replacement.clone();
-                }
-            }
-            check_item(items, &occurrence, "replace")?;
-            check_item(items, &replacement, "replace")?;
             Ok(RuntimeValue::List(new_items))
         }
         (RuntimeValue::List(items), "replace") => {
