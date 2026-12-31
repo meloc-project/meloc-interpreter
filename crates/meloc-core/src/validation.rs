@@ -2,7 +2,7 @@
 
 use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use crate::execution::check_examples;
-use crate::formula::order::{calculation_order, dependency_order};
+use crate::formula::order::{calculation_order, constructor_names, dependency_order};
 use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
 use crate::model::{Calculation, Derived, Module, ResultByOption, Structure};
@@ -62,7 +62,21 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
     let formulas: Vec<_> = module
         .statics
         .iter()
-        .map(|p| (p.name.as_str(), vec![p.value.as_str()]))
+        .map(|p| {
+            // the rules of a property and of the structures it builds are needed first
+            let built = constructor_names(&p.value);
+            let limits = module
+                .structures
+                .iter()
+                .filter(|s| built.contains(&s.name))
+                .flat_map(|s| &s.properties)
+                .flat_map(|property| property.rules.static_names());
+            let uses = std::iter::once(p.value.as_str())
+                .chain(p.rules.static_names())
+                .chain(limits)
+                .collect();
+            (p.name.as_str(), uses)
+        })
         .collect();
     for position in calculation_order("static", &formulas)? {
         let property = &module.statics[position];
@@ -91,7 +105,7 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
         }
         property
             .rules
-            .check(&format!("static '{}'", property.name), &value)?;
+            .check(&format!("static '{}'", property.name), &value, &statics)?;
         statics.insert(property.name.clone(), value);
     }
     Ok(statics)
@@ -157,6 +171,27 @@ fn check_result_by_option(table: &ResultByOption, env: &TypeEnv) -> Result<()> {
                 missing.join(", ")
             ),
         );
+    }
+    Ok(())
+}
+
+/// Checks every rule whose value is the name of a static property.
+fn validate_rules(module: &Module, statics: &BTreeMap<String, RuntimeValue>) -> Result<()> {
+    let properties = (module
+        .inputs
+        .iter()
+        .map(|p| (format!("input '{}'", p.name), &p.rules)))
+    .chain((module.statics.iter()).map(|p| (format!("static '{}'", p.name), &p.rules)))
+    .chain((module.derived.iter()).map(|p| (format!("derived '{}'", p.name), &p.rules)))
+    .chain((module.output.iter()).map(|p| ("output".to_string(), &p.rules)))
+    .chain(module.structures.iter().flat_map(|s| {
+        (s.properties.iter()).map(|p| {
+            let place = format!("structure '{}': property '{}'", s.name, p.name);
+            (place, &p.rules)
+        })
+    }));
+    for (place, rules) in properties {
+        rules.validate(statics).map_err(|err| err.within(&place))?;
     }
     Ok(())
 }
@@ -298,6 +333,7 @@ fn validate(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
     }
 
     let statics = resolve_statics(module)?;
+    validate_rules(module, &statics)?;
 
     // Derived formulas see the statics, the inputs and the other deriveds.
     let mut env = TypeEnv::new(&structures_map, &module.selects);

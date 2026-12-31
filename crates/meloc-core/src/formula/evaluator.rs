@@ -225,6 +225,7 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
                 prop.rules.check(
                     &format!("structure '{name}': property '{}'", prop.name),
                     &value,
+                    &ctx.statics,
                 )?;
                 fields.push((prop.name.clone(), value));
             }

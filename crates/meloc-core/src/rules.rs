@@ -6,6 +6,7 @@ use crate::formula::types::Type;
 use crate::value::RuntimeValue;
 use num_rational::BigRational;
 use num_traits::One;
+use std::collections::BTreeMap;
 
 /// The rules declared for a property, already checked against its type.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -13,10 +14,44 @@ pub struct Rules {
     is_integer: bool,
     /// Limits as written, such as `("max-value", 9)`.
     limits: Vec<(String, BigRational)>,
+    /// Type and rules as written, when any of them is the name of a static
+    /// property: they are known after calculating the static properties.
+    pending: Option<(String, Vec<(String, String)>)>,
 }
+
+type Statics = BTreeMap<String, RuntimeValue>;
 
 impl Rules {
     pub(crate) fn parse(type_expr: &str, fields: &[(String, String)]) -> Result<Self> {
+        Self::read(type_expr, fields, None)
+    }
+
+    /// The names of the static properties used by the rules.
+    pub(crate) fn static_names(&self) -> impl Iterator<Item = &str> {
+        self.pending
+            .iter()
+            .flat_map(|(_, fields)| fields)
+            .map(|(_, source)| source.as_str())
+            .filter(|source| matches!(parse_formula(source), Ok(Expr::Property(_))))
+    }
+
+    /// Checks the rules that depend on static properties.
+    pub(crate) fn validate(&self, statics: &Statics) -> Result<()> {
+        self.resolved(statics).map(|_| ())
+    }
+
+    fn resolved(&self, statics: &Statics) -> Result<Self> {
+        match &self.pending {
+            Some((type_expr, fields)) => Self::read(type_expr, fields, Some(statics)),
+            None => Ok(self.clone()),
+        }
+    }
+
+    fn read(
+        type_expr: &str,
+        fields: &[(String, String)],
+        statics: Option<&Statics>,
+    ) -> Result<Self> {
         if fields.is_empty() {
             return Ok(Self::default());
         }
@@ -49,10 +84,27 @@ impl Rules {
             }
             let value = match parse_formula(source) {
                 Ok(Expr::Literal(value)) => value,
+                Ok(Expr::Property(property)) => match statics {
+                    None => {
+                        rules.pending = Some((type_expr.to_string(), fields.to_vec()));
+                        continue;
+                    }
+                    Some(statics) => match statics.get(&property) {
+                        Some(value) => value.clone(),
+                        None => {
+                            return invalid(
+                                ErrorCode::DeclarationInvalidRuleValue,
+                                format!("rule '{name}': '{property}' is not a static property"),
+                            );
+                        }
+                    },
+                },
                 _ => {
                     return invalid(
                         ErrorCode::DeclarationInvalidRuleValue,
-                        format!("rule '{name}' must be a literal value, found '{source}'"),
+                        format!(
+                            "rule '{name}' must be a literal or the name of a static property, found '{source}'"
+                        ),
                     );
                 }
             };
@@ -121,7 +173,11 @@ impl Rules {
     }
 
     /// Checks a value that already matches its type. Rules do not apply to `none`.
-    pub(crate) fn check(&self, place: &str, value: &RuntimeValue) -> Result<()> {
+    pub(crate) fn check(&self, place: &str, value: &RuntimeValue, statics: &Statics) -> Result<()> {
+        if self.pending.is_some() {
+            let rules = self.resolved(statics).map_err(|err| err.within(place))?;
+            return rules.check(place, value, statics);
+        }
         let whole = |n: usize| BigRational::from_integer(n.into());
         let (subject, actual) = match value {
             RuntimeValue::Number(n) => ("value", n.clone()),

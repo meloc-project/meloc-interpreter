@@ -151,7 +151,7 @@ fn calculate(
                 .map_err(|err| err.within(&format!("input '{}'", input.name)))?;
             input
                 .rules
-                .check(&format!("input '{}'", input.name), &value)?;
+                .check(&format!("input '{}'", input.name), &value, &statics)?;
             resolved.insert(input.name.clone(), value);
         } else if is_optional_type(&input.type_expr) {
             resolved.insert(input.name.clone(), RuntimeValue::None);
@@ -220,7 +220,7 @@ fn calculate(
         }
         derived
             .rules
-            .check(&format!("derived '{}'", derived.name), &value)?;
+            .check(&format!("derived '{}'", derived.name), &value, &statics)?;
         deriveds.insert(derived.name.clone(), value);
     }
 
@@ -243,7 +243,7 @@ fn calculate(
                 ),
             ));
         }
-        output.rules.check("output", &value)?;
+        output.rules.check("output", &value, &statics)?;
         check_writable(&value).map_err(|err| err.within("output"))?;
         Some(value)
     } else {

@@ -80,25 +80,47 @@ pub(crate) fn dependency_order<'a>(
     Ok(order)
 }
 
+/// The names of the structures that a formula builds.
+pub(crate) fn constructor_names(formula: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    if let Ok(expr) = parse_formula(formula) {
+        walk(&expr, &mut |expr| {
+            if let Expr::StructureConstructor { name, .. } = expr {
+                names.push(name.clone());
+            }
+        });
+    }
+    names
+}
+
 fn collect_properties(expr: &Expr, found: &mut impl FnMut(&str)) {
+    walk(expr, &mut |expr| {
+        if let Expr::Property(name) = expr {
+            found(name);
+        }
+    });
+}
+
+/// Visits an expression and all the ones inside it.
+fn walk(expr: &Expr, visit: &mut impl FnMut(&Expr)) {
+    visit(expr);
     match expr {
-        Expr::Literal(_) => {}
-        Expr::Property(name) => found(name),
+        Expr::Literal(_) | Expr::Property(_) => {}
         Expr::InterpolatedText(items) | Expr::ListConstructor(items) => {
             for item in items {
-                collect_properties(item, found);
+                walk(item, visit);
             }
         }
-        Expr::PropertyAccess { base, .. } | Expr::Not(base) => collect_properties(base, found),
+        Expr::PropertyAccess { base, .. } | Expr::Not(base) => walk(base, visit),
         Expr::MethodCall { base, args, .. } => {
-            collect_properties(base, found);
+            walk(base, visit);
             for (_, arg) in args {
-                collect_properties(arg, found);
+                walk(arg, visit);
             }
         }
         Expr::StructureConstructor { args, .. } => {
             for (_, arg) in args {
-                collect_properties(arg, found);
+                walk(arg, visit);
             }
         }
         Expr::If {
@@ -107,12 +129,12 @@ fn collect_properties(expr: &Expr, found: &mut impl FnMut(&str)) {
             else_branch,
         } => {
             for part in [cond, then_branch, else_branch] {
-                collect_properties(part, found);
+                walk(part, visit);
             }
         }
         Expr::Binary { left, right, .. } => {
-            collect_properties(left, found);
-            collect_properties(right, found);
+            walk(left, visit);
+            walk(right, visit);
         }
     }
 }

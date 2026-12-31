@@ -433,7 +433,7 @@ Some properties, like `derived` and `actions`, allow properties like `inputs` in
 
 ### 8.OLD. Types and Rules
 
-Properties and outputs must always indicate their type using the common field `type`, which evaluates a **type expression**. Along with this field, rules can also be specified in the field `rules`, a non-empty dictionary. The available rules depend on the type. Their values must be literals, and they do not apply to `none`. Rules are parsed with the module and checked whenever a value is produced (`rules.rs`); a value that does not meet them is a `value/rule-not-met` error.
+Properties and outputs must always indicate their type using the common field `type`, which evaluates a **type expression**. Along with this field, rules can also be specified in the field `rules`, a non-empty dictionary. The available rules depend on the type. Their values must be literals or the names of static properties, and they do not apply to `none`. Rules are parsed with the module; the ones that name a static property are resolved after calculating the static properties, which are ordered taking those names into account. All of them are checked whenever a value is produced (`rules.rs`); a value that does not meet them is a `value/rule-not-met` error.
 
 Type expressions admit three base types: `assertion`, `number`, and `text`. There is also the type `list`, which can encapsulate a base type or another list. When nesting lists, the deepest level must be a base type. Example: `list(list(text))`.
 
