@@ -347,7 +347,7 @@ fn attributes_do_not_accept_parentheses() {
         "structures:\n  -\n    name: point\n    {}",
         structure(&[("x", "number")])
     );
-    for source in ["point(x: 1).x()", "point(x: 1).values().sum"] {
+    for source in ["point(x: 1).x()"] {
         let err = run(&format!(
             "{point}output:\n  type: number\n  formula: {source}\n"
         ))

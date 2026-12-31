@@ -755,23 +755,6 @@ fn structure_property(
     if let Some(property) = def.properties.iter().find(|p| p.name == name) {
         return Ok(Type::parse(&property.type_expr));
     }
-    if name == "values" {
-        let types: Vec<Type> = def
-            .properties
-            .iter()
-            .map(|p| Type::parse(&p.type_expr))
-            .collect();
-        return match unify_all(types.clone()) {
-            Some(item) => Ok(Type::List(Box::new(item))),
-            None => invalid(
-                ErrorCode::TypeMixedTypes,
-                format!(
-                    "'{structure}.values' requires all properties to have the same type, found {}",
-                    type_names(&types)
-                ),
-            ),
-        };
-    }
     invalid(
         ErrorCode::TypeUnknownMember,
         format!("structure '{structure}' has no property '{name}'"),

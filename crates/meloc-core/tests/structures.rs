@@ -608,16 +608,22 @@ output:
 }
 
 #[test]
-fn native_names_are_reserved_in_structures() {
-    let source = |property: &str| {
-        format!(
-            "doctype: meloc@0.1.0/module\nname: t\noutput:\n  type: number\n  formula: box({property}: 5).{property}\nstructures:\n  -\n    name: box\n    properties:\n      -\n        name: {property}\n        type: number\n"
-        )
+fn native_names_are_available_in_structures() {
+    let run = |property: &str, read: &str| {
+        let source = format!(
+            "doctype: meloc@0.1.0/module\nname: t\noutput:\n  type: number\n  formula: box({property}: 5).{read}\nstructures:\n  -\n    name: box\n    properties:\n      -\n        name: {property}\n        type: number\n"
+        );
+        execute_module(&parse_module(&source).unwrap(), &BTreeMap::new())
     };
-    let err = validate_module(&parse_module(&source("values")).unwrap()).unwrap_err();
-    assert!(err.to_string().contains("'values' is reserved"), "{err}");
-    // natives of other types are available as property names
-    validate_module(&parse_module(&source("count")).unwrap()).unwrap();
+    for property in ["values", "count", "as-text"] {
+        assert_eq!(
+            run(property, property).unwrap().output.unwrap().to_text(),
+            "5"
+        );
+    }
+    // structures have no native properties
+    let err = run("size", "values").unwrap_err().to_string();
+    assert!(err.starts_with("error[type/unknown-member]"), "{err}");
 }
 
 #[test]
@@ -803,7 +809,7 @@ output:
 }
 
 #[test]
-fn derived_structure_values_sum() {
+fn derived_sum_of_a_list_of_structures() {
     let src = r#"doctype: meloc@0.1.0/module
 name: budget
 static:
@@ -813,13 +819,13 @@ static:
     value: 2000
   -
     name: expenses
-    type: expense
-    value: expense(housing: 800, food: 300, transport: 100)
+    type: list(expense)
+    value: list(expense(amount: 800), expense(amount: 300), expense(amount: 100))
 derived:
   -
     name: total-expenses
     type: number
-    formula: expenses.values.sum
+    formula: expenses.transform(it.amount).sum
   -
     name: balance
     type: number
@@ -832,13 +838,7 @@ structures:
     name: expense
     properties:
       -
-        name: housing
-        type: number
-      -
-        name: food
-        type: number
-      -
-        name: transport
+        name: amount
         type: number
 "#;
     let m = parse_module(src).unwrap();

@@ -142,9 +142,6 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
         RuntimeValue::Structure { fields, .. } => {
             match fields.iter().find(|(prop, _)| prop == name) {
                 Some((_, value)) => Ok(value.clone()),
-                None if name == "values" => Ok(RuntimeValue::List(
-                    fields.iter().map(|(_, value)| value.clone()).collect(),
-                )),
                 None => Err(MelocDiagnostic::new(
                     ErrorCode::TypeUnknownMember,
                     format!("unknown structure property '{name}'"),

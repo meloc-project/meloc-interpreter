@@ -296,7 +296,7 @@ Structure instances are built with constructor calls in formula expressions: `pe
 
 Properties are read with dot access: `person.name`, `person.age`. Chained access is supported: `person.address.city`. Equality between structures compares by value. Structures may nest (a property whose type is another structure).
 
-Instances provide the property `values`, which returns a list of all property values in declaration order: `person.values`.
+Structures have no native properties or functions, so any safe name is valid for their properties. To operate on several values of the same kind, use a list: `expenses.transform(it.amount).sum`.
 
 Instances are immutable once built; mutability is defined by where the instance is used (inputs and statics cannot be modified from outside).
 
@@ -360,7 +360,7 @@ Justification: the type is the only thing that says whether a value may be missi
 - Constructor: `person(name: "world", age: 45)`, always with the name of each property. Without names the error is `type/unnamed-input`. `repeated-list` is a native function and also accepts positional arguments.
 - Access: dot access `person.name`, chained access `person.address.city`.
 - Equality: compares by value (structure name and all fields).
-- `.values`: property that returns a list of all property values in declaration order. The names of the native properties of structures are reserved: no structure can declare a property called `values`.
+- Structures have no native properties or functions, so no property name is reserved for them.
 - Immutability: instances are immutable once built; mutability is defined by where the instance is used (inputs and statics cannot be modified from outside).
 
 #### 18.4b. Selects
@@ -377,8 +377,7 @@ Justification: the type is the only thing that says whether a value may be missi
 - `result-by-option` (`Calculation::ResultByOption`) is validated in `check_result_by_option`. All the results are type-checked, but only the one of the current option is calculated.
 - Derived names must be unique within the module and cannot collide with other property names.
 
-#### 18.6. Native properties and functions added for structures and lists
-- `structure.values`: property; list of all property values in declaration order.
+#### 18.6. Native properties and functions added for numbers and lists
 - `list.sum`: property; total sum of all items; all items must be numbers.
 - `number.with-thousand-separators`: property; ISO thousand separators (groups of three digits separated by a space); sign and fractional part preserved.
 

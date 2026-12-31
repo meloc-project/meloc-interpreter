@@ -6,7 +6,6 @@ use crate::formula::order::{calculation_order, dependency_order};
 use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
 use crate::model::{Calculation, Derived, Module, ResultByOption, Structure};
-use crate::native::{NATIVES, STRUCTURE};
 use crate::value::RuntimeValue;
 use std::collections::BTreeMap;
 
@@ -419,19 +418,6 @@ fn validate(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
             );
             validate_safe_name(&prop.name, "structure property name")
                 .map_err(|err| err.within(&place))?;
-            if NATIVES
-                .iter()
-                .any(|d| d.type_name == STRUCTURE && d.name == prop.name)
-            {
-                return Err(MelocDiagnostic::new(
-                    ErrorCode::NameReserved,
-                    format!(
-                        "property name '{}' is reserved for the native one",
-                        prop.name
-                    ),
-                )
-                .within(&place));
-            }
             if !property_names.insert(prop.name.clone()) {
                 return Err(MelocDiagnostic::new(
                     ErrorCode::NameDuplicate,

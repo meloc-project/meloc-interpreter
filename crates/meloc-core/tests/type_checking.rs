@@ -133,7 +133,6 @@ fn well_typed_formulas_validate_and_execute() {
         ),
         ("text", "author.name", "Ada"),
         ("text?", "author.nick", "none"),
-        ("number", "origin.values.sum", "7"),
         // equality: the same type, optional or not, and always `none` and `some`
         ("assertion", "name = title", "no"),
         ("assertion", "title = none", "no"),
