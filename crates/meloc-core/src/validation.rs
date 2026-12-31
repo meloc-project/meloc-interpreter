@@ -287,6 +287,14 @@ fn validate(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
         .collect();
     for (position, structure) in module.structures.iter().enumerate() {
         let place = item_place("structures", position);
+        validate_safe_name(&structure.name, "structure name").map_err(|err| err.within(&place))?;
+        if TYPE_KEYWORDS.contains(&structure.name.as_str()) {
+            return Err(MelocDiagnostic::new(
+                ErrorCode::NameReserved,
+                format!("structure name '{}' is reserved", structure.name),
+            )
+            .within(&place));
+        }
         if !structure_names.insert(structure.name.clone()) {
             return Err(MelocDiagnostic::new(
                 ErrorCode::NameDuplicate,
@@ -465,21 +473,9 @@ fn validate(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
         )?;
     }
 
-    // Validate each structure: safe names, no duplicate properties, valid
-    // property types and access rules.
-    for (position, structure) in module.structures.iter().enumerate() {
-        let place = item_place("structures", position);
-
-        validate_safe_name(&structure.name, "structure name").map_err(|err| err.within(&place))?;
-        if TYPE_KEYWORDS.contains(&structure.name.as_str())
-            || RESERVED_WORDS.contains(&structure.name.as_str())
-        {
-            return Err(MelocDiagnostic::new(
-                ErrorCode::NameReserved,
-                format!("structure name '{}' is reserved", structure.name),
-            )
-            .within(&place));
-        }
+    // Validate the properties of each structure: safe and unique names, and
+    // valid types.
+    for structure in &module.structures {
         let mut property_names = std::collections::BTreeSet::new();
         for (position, prop) in structure.properties.iter().enumerate() {
             let place = format!(

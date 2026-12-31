@@ -852,3 +852,34 @@ output:
     let result = execute_module(&m, &BTreeMap::new()).unwrap();
     assert_eq!(result.output, Some(RuntimeValue::Number(rat(7))));
 }
+
+#[test]
+fn a_structure_named_as_a_type_is_reserved_even_when_it_is_used() {
+    for name in ["assertion", "number", "text", "list", "repeated-list"] {
+        let src = format!(
+            r#"doctype: meloc@0.1.0/module
+name: t
+structures:
+  -
+    name: {name}
+    properties:
+      -
+        name: year
+        type: number
+inputs:
+  -
+    name: due
+    type: {name}?
+output:
+  type: number
+  formula: if due = some then due.year else 0
+"#
+        );
+        let err = validate_module(&parse_module(&src).unwrap()).unwrap_err();
+        assert!(
+            err.to_string()
+                .starts_with("error[name/reserved]: structures, item 1:"),
+            "{err}"
+        );
+    }
+}
