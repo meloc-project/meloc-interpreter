@@ -22,7 +22,7 @@ pub(crate) enum Expr {
         mutate: bool,
     },
     ListConstructor(Vec<Expr>),
-    /// Constructor call for a user-defined structure: `person("world", 45)`.
+    /// Constructor call for a user-defined structure: `person(name: "world", age: 45)`.
     StructureConstructor {
         name: String,
         args: Vec<(Option<String>, Expr)>,
@@ -274,7 +274,7 @@ impl Parser {
                     }
                 }
                 Token::LParen => {
-                    // Structure constructor: `person("world", 45)`.
+                    // Structure constructor: `person(name: "world", age: 45)`.
                     if let Expr::Property(name) = expr {
                         self.advance();
                         let args = self.parse_args()?;

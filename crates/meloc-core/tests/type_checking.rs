@@ -60,11 +60,11 @@ static:
   -
     name: author
     type: person
-    value: person("Ada", none)
+    value: person(name: "Ada", nick: none)
   -
     name: origin
     type: point
-    value: point(3, 4)
+    value: point(x: 3, y: 4)
 "#;
 
 fn module(type_expr: &str, formula: &str) -> meloc_core::Module {
@@ -146,7 +146,7 @@ fn well_typed_formulas_validate_and_execute() {
         ("assertion", "numbers = list()", "no"),
         ("number", "names.count-filtered(it = \"Ada\")", "1"),
         ("assertion", "author.nick = title", "no"),
-        ("assertion", "origin = point(3, 4)", "yes"),
+        ("assertion", "origin = point(x: 3, y: 4)", "yes"),
     ] {
         let m = module(type_expr, formula);
         let result = execute_module(&m, &BTreeMap::new())
@@ -200,7 +200,7 @@ fn badly_typed_formulas_are_rejected_during_validation() {
         ("list(number)", "repeated-list(0)"),
         ("list(number)", "numbers.repeated-list(0, 2)"),
         ("person", "person(nick: \"Ada\")"),
-        ("person", "person(none, none)"),
+        ("person", "person(name: none, nick: none)"),
         // operations
         ("assertion", "not 5"),
         ("assertion", "title and yes"),
@@ -418,8 +418,7 @@ fn optional_structure_properties_may_be_omitted() {
     for formula in [
         r#"contact(name: "Ada")"#,
         r#"contact(phone: none, name: "Ada")"#,
-        r#"contact(none, "Ada")"#,
-        r#"contact("", "Ada", none)"#,
+        r#"contact(name: "Ada", nick: "")"#,
     ] {
         let result = execute_module(&contact(formula), &BTreeMap::new())
             .unwrap_or_else(|err| panic!("{formula}: {err}"));
@@ -434,9 +433,22 @@ fn optional_structure_properties_may_be_omitted() {
         r#"contact(phone: "1")"#,
         "contact()",
         r#"contact(name: "Ada", mail: "a")"#,
-        r#"contact(none, "Ada", none, none)"#,
     ] {
         assert!(validate_module(&contact(formula)).is_err(), "{formula}");
+    }
+    // by position, reordering the properties would silently swap their values
+    for formula in [
+        r#"contact(none, "Ada")"#,
+        r#"contact(none, "Ada", none)"#,
+        r#"contact(none, "Ada", none, none)"#,
+    ] {
+        let err = validate_module(&contact(formula)).unwrap_err().to_string();
+        assert_eq!(
+            err,
+            "error[type/unnamed-input]: output: structure 'contact' needs the name of each \
+             property: 'contact(nick: ..., name: ..., phone: ...)'",
+            "{formula}"
+        );
     }
 }
 
@@ -568,19 +580,19 @@ static:
   -
     name: pen
     type: item
-    value: item("Pen", "blue", owner("555"))
+    value: item(name: "Pen", note: "blue", owner: owner(phone: "555"))
   -
     name: gift
     type: item?
-    value: item("Cap")
+    value: item(name: "Cap")
   -
     name: items
     type: list(item)
-    value: list(pen, item("Cap"))
+    value: list(pen, item(name: "Cap"))
   -
     name: gifts
     type: list(item?)
-    value: list(pen, none, item("Cap"))
+    value: list(pen, none, item(name: "Cap"))
 
 "#;
 

@@ -292,7 +292,7 @@ The field `structures` defines user-defined composite types. It is optional and 
 
 Structures are loaded first in the module life cycle, before `static` and `inputs`, so any type expression can reference them. Declaring a structure without using it is valid.
 
-Structure instances are built with constructor calls in formula expressions: `person("world", 4500000000)` uses positional arguments in declaration order; `person(name: "world", age: 45)` uses named arguments. Mixing positional and named arguments is not allowed.
+Structure instances are built with constructor calls in formula expressions: `person(name: "world", age: 45)`. Every property must be named, in any order: by position, reordering the declaration would silently swap the values.
 
 Properties are read with dot access: `person.name`, `person.age`. Chained access is supported: `person.address.city`. Equality between structures compares by value. Structures may nest (a property whose type is another structure).
 
@@ -356,8 +356,8 @@ Justification: the type is the only thing that says whether a value may be missi
 - Structure names cannot be reserved words or type keywords (`assertion`, `number`, `text`, `list`).
 - A structure cannot require another value of itself, directly or through others (`person`, `list(person)`), because it could never be built. `person?`, `list(person)?` and `list(person?)` are valid.
 - Structures without use are valid. Structure properties have no `access` field.
-- Each structure property indicates whether its type is optional (`?`) or not; optional properties may be omitted from constructor calls, and then their value is `none`. With positional arguments, only the last ones can be omitted.
-- Constructor: `person("world", 4500000000)` uses positional arguments in declaration order; `person(name: "world", age: 45)` uses named arguments with `:`. Positional and named arguments cannot be mixed in the same call.
+- Each structure property indicates whether its type is optional (`?`) or not; optional properties may be omitted from constructor calls, and then their value is `none`.
+- Constructor: `person(name: "world", age: 45)`, always with the name of each property. Without names the error is `type/unnamed-input`. `repeated-list` is a native function and also accepts positional arguments.
 - Access: dot access `person.name`, chained access `person.address.city`.
 - Equality: compares by value (structure name and all fields).
 - `.values`: property that returns a list of all property values in declaration order. The names of the native properties of structures are reserved: no structure can declare a property called `values`.

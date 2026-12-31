@@ -155,7 +155,7 @@ derived:
     formula: x.multiply(2)
 output:
   type: cell
-  formula: cell(double)
+  formula: cell(size: double)
 structures:
   -
     name: cell

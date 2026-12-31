@@ -47,10 +47,10 @@ fn structures_have_no_text_form() {
         structure(&[("name", "text")])
     );
     for source in [
-        "list(person(\"Ada\")).as-text",
-        "list(person(\"Ada\")).join-as-text(\", \")",
-        "list(list(person(\"Ada\"))).as-text",
-        "\"{list(person(\\\"Ada\\\"))}\"",
+        "list(person(name: \"Ada\")).as-text",
+        "list(person(name: \"Ada\")).join-as-text(\", \")",
+        "list(list(person(name: \"Ada\"))).as-text",
+        "\"{list(person(name: \\\"Ada\\\"))}\"",
     ] {
         let err = run(&format!(
             "{person}output:\n  type: text\n  formula: {source}\n"
@@ -347,7 +347,7 @@ fn attributes_do_not_accept_parentheses() {
         "structures:\n  -\n    name: point\n    {}",
         structure(&[("x", "number")])
     );
-    for source in ["point(1).x()", "point(1).values().sum"] {
+    for source in ["point(x: 1).x()", "point(x: 1).values().sum"] {
         let err = run(&format!(
             "{point}output:\n  type: number\n  formula: {source}\n"
         ))

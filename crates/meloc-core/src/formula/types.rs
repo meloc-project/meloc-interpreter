@@ -796,6 +796,16 @@ fn constructor(name: &str, args: &Args, env: &TypeEnv) -> Result<Type> {
         .iter()
         .map(|p| p.name.as_str())
         .collect();
+    // by position, reordering the properties would silently swap their values
+    if args.iter().any(|(name, _)| name.is_none()) {
+        return invalid(
+            ErrorCode::TypeUnnamedInput,
+            format!(
+                "structure '{name}' needs the name of each property: '{name}({}: ...)'",
+                names.join(": ..., ")
+            ),
+        );
+    }
     let bound = bind(&format!("structure '{name}'"), &names, args)?;
     for (property, arg) in structure.properties.iter().zip(bound) {
         let place = format!("structure '{name}': property '{}'", property.name);

@@ -40,7 +40,7 @@ static:
   -
     name: opening
     type: move
-    value: move(player.o)
+    value: move(by: player.o)
 "#;
 
 fn run(type_expr: &str, formula: &str, current: Option<&str>) -> Result<String, MelocDiagnostic> {
@@ -69,7 +69,7 @@ fn options_are_values() {
         ("assertion", "first != player.o", "yes"),
         ("assertion", "first = some", "yes"),
         ("player", "opening.by", "player.o"),
-        ("assertion", "move(player.o) = opening", "yes"),
+        ("assertion", "move(by: player.o) = opening", "yes"),
         ("number", "board.count-filtered(it = first)", "2"),
         (
             "list(player)?",

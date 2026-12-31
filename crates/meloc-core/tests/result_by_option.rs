@@ -32,7 +32,7 @@ static:
   -
     name: order-one
     type: order
-    value: order(customer.member)
+    value: order(kind: customer.member)
 derived:
   -
     name: a

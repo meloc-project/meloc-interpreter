@@ -18,7 +18,7 @@ derived:
   -
     name: greeted
     type: person
-    formula: if person = some then person else person("world", 4500000000)
+    formula: if person = some then person else person(name: "world", age: 4500000000)
 
 inputs:
   -
@@ -116,7 +116,7 @@ structures:
         type: number
 output:
     type: person
-    formula: person("x", 1)
+    formula: person(name: "x", age: 1)
 "#
         );
         let m = parse_module(&src).unwrap();
@@ -137,7 +137,7 @@ structures:
         type: text
 output:
     type: person
-    formula: person(1, "x")
+    formula: person(p: 1)
 "#;
     let m = parse_module(dup).unwrap();
     assert!(validate_module(&m).is_err());
@@ -175,7 +175,7 @@ structures:
         type: address
 output:
     type: person
-    formula: person("Ada", 30, yes, list("a"), address("Madrid"))
+    formula: person(name: "Ada", age: 30, active: yes, tags: list("a"), home: address(city: "Madrid"))
 "#;
     let m = parse_module(src).unwrap();
     validate_module(&m).unwrap();
@@ -231,7 +231,7 @@ static:
   -
     name: origin
     type: point
-    value: point(0, 0)
+    value: point(x: 0, y: 0)
 output:
     type: number
     formula: origin.x.add(origin.y)
@@ -258,7 +258,7 @@ structures:
         type: number
 output:
     type: point
-    formula: point(3, 4)
+    formula: point(x: 3, y: 4)
 "#;
     let m = parse_module(src).unwrap();
     validate_module(&m).unwrap();
@@ -291,7 +291,7 @@ structures:
         type: number
 output:
     type: text
-    formula: person("Ada", 30).name
+    formula: person(name: "Ada", age: 30).name
 "#;
     let m = parse_module(src).unwrap();
     let result = execute_module(&m, &BTreeMap::new()).unwrap();
@@ -359,7 +359,7 @@ structures:
         type: number
 output:
     type: text
-    formula: person("Ada").name
+    formula: person(name: "Ada").name
 "#;
     let m = parse_module(src).unwrap();
     assert!(execute_module(&m, &BTreeMap::new()).is_err());
@@ -425,7 +425,7 @@ structures:
         type: number
 output:
     type: text
-    formula: person(30, "Ada").name
+    formula: person(name: 30, age: "Ada").name
 "#;
     let m = parse_module(src).unwrap();
     assert!(execute_module(&m, &BTreeMap::new()).is_err());
@@ -447,7 +447,7 @@ structures:
         type: number
 output:
     type: number
-    formula: person("Ada", 30).age
+    formula: person(name: "Ada", age: 30).age
 "#;
     let m = parse_module(src).unwrap();
     let result = execute_module(&m, &BTreeMap::new()).unwrap();
@@ -476,7 +476,7 @@ structures:
         type: address
 output:
     type: text
-    formula: person("Ada", address("Madrid")).home.city
+    formula: person(name: "Ada", home: address(city: "Madrid")).home.city
 "#;
     let m = parse_module(src).unwrap();
     let result = execute_module(&m, &BTreeMap::new()).unwrap();
@@ -502,7 +502,7 @@ structures:
         type: number
 output:
     type: assertion
-    formula: point(3, 4) = point(3, 4)
+    formula: point(x: 3, y: 4) = point(x: 3, y: 4)
 "#;
     let m = parse_module(src).unwrap();
     let result = execute_module(&m, &BTreeMap::new()).unwrap();
@@ -525,7 +525,7 @@ structures:
         type: number
 output:
     type: assertion
-    formula: point(3, 4) = point(3, 5)
+    formula: point(x: 3, y: 4) = point(x: 3, y: 5)
 "#;
     let m = parse_module(src).unwrap();
     let result = execute_module(&m, &BTreeMap::new()).unwrap();
@@ -554,7 +554,7 @@ structures:
         type: address
 output:
     type: text
-    formula: person("Ada", address("Madrid")).home.city
+    formula: person(name: "Ada", home: address(city: "Madrid")).home.city
 "#;
     let m = parse_module(src).unwrap();
     let result = execute_module(&m, &BTreeMap::new()).unwrap();
@@ -611,7 +611,7 @@ output:
 fn native_names_are_reserved_in_structures() {
     let source = |property: &str| {
         format!(
-            "doctype: meloc@0.1.0/module\nname: t\noutput:\n  type: number\n  formula: box(5).{property}\nstructures:\n  -\n    name: box\n    properties:\n      -\n        name: {property}\n        type: number\n"
+            "doctype: meloc@0.1.0/module\nname: t\noutput:\n  type: number\n  formula: box({property}: 5).{property}\nstructures:\n  -\n    name: box\n    properties:\n      -\n        name: {property}\n        type: number\n"
         )
     };
     let err = validate_module(&parse_module(&source("values")).unwrap()).unwrap_err();
@@ -642,7 +642,7 @@ fn unknown_structure_in_constructor_is_rejected() {
 name: t
 output:
     type: text
-    formula: person("Ada", 30).name
+    formula: person(name: "Ada", age: 30).name
 "#;
     let m = parse_module(src).unwrap();
     assert!(execute_module(&m, &BTreeMap::new()).is_err());
@@ -664,7 +664,7 @@ structures:
         type: number
 output:
     type: list(point)
-    formula: list(point(1, 2), point(3, 4))
+    formula: list(point(x: 1, y: 2), point(x: 3, y: 4))
 "#;
     let m = parse_module(src).unwrap();
     validate_module(&m).unwrap();
@@ -870,7 +870,7 @@ static:
   -
     name: p
     type: point
-    value: point(3, 4)
+    value: point(x: 3, y: 4)
 derived:
   -
     name: sum

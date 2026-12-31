@@ -416,7 +416,7 @@ structures:
         type: text
 output:
   type: text
-  formula: "By {list(person(\"Ada\"))}"
+  formula: "By {list(person(name: \"Ada\"))}"
 "#,
         &[],
     ),
@@ -519,6 +519,23 @@ name: t
 output:
   type: number
   formula: 5.clamp(min: 1, min: 2)
+"#,
+        &[],
+    ),
+    (
+        "type/unnamed-input",
+        r#"doctype: meloc@0.1.0/module
+name: t
+structures:
+  -
+    name: person
+    properties:
+      -
+        name: name
+        type: text
+output:
+  type: person
+  formula: person("Ada")
 "#,
         &[],
     ),

@@ -84,8 +84,8 @@ fn structures_can_be_used_anywhere_or_not_at_all() {
         )
     };
     for (type_expr, formula) in [
-        ("point", "point(1)"),
-        ("number", "point(1).x"),
+        ("point", "point(x: 1)"),
+        ("number", "point(x: 1).x"),
         ("point?", "none"),
         ("number", "1"),
     ] {

@@ -97,6 +97,7 @@ error_codes! {
     TypeMissingInput = "type/missing-input",
     TypeUnknownInput = "type/unknown-input",
     TypeRepeatedInput = "type/repeated-input",
+    TypeUnnamedInput = "type/unnamed-input",
     TypeTooManyInputs = "type/too-many-inputs",
     TypeMissingParentheses = "type/missing-parentheses",
     TypeUnexpectedParentheses = "type/unexpected-parentheses",

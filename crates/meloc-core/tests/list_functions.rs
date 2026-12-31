@@ -39,7 +39,7 @@ static:
     type: list(line)
     value:
       > list(
-      >   line("A", 5, "gift"), line("B", 9), line("C", 5, "fragile"), line("D", 1)
+      >   line(code: "A", price: 5, note: "gift"), line(code: "B", price: 9), line(code: "C", price: 5, note: "fragile"), line(code: "D", price: 1)
       > )
   -
     name: nothing
@@ -136,7 +136,7 @@ fn valid_formulas() {
         ),
         (
             "progress",
-            "lines.accumulate(progress(0), progress(total: accumulated.total.add(it.price), notes: if it.note = some then if accumulated.notes = some then accumulated.notes.add(it.note) else list(it.note) else accumulated.notes))",
+            "lines.accumulate(progress(total: 0), progress(total: accumulated.total.add(it.price), notes: if it.note = some then if accumulated.notes = some then accumulated.notes.add(it.note) else list(it.note) else accumulated.notes))",
             r#"progress(total: 20, notes: list("gift", "fragile"))"#,
         ),
         // `accumulated` is visible in the it expressions of the step, and an
