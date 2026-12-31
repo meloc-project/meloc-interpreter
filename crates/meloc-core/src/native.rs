@@ -171,14 +171,6 @@ pub const NATIVES: &[NativeDef] = &[
         summary: "Limit a number to an inclusive range.",
         example: "5.clamp(1, 3)",
     },
-    NativeDef {
-        type_name: NUMBER,
-        name: "with-thousand-separators",
-        kind: NativeKind::Property,
-        signature: "number.with-thousand-separators → text",
-        summary: "Text form with ISO thousand separators (groups of three).",
-        example: "4500000000.with-thousand-separators",
-    },
     // text: properties
     NativeDef {
         type_name: TEXT,

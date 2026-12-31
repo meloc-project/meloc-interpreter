@@ -214,7 +214,7 @@ fn badly_typed_formulas_are_rejected_during_validation() {
         ("text", "\"{unknown}\""),
         ("number", "author.age"),
         ("number", "title.sum"),
-        ("text", "title.with-thousand-separators"),
+        ("text", "5.with-thousand-separators"),
         ("number", "names.sum"),
         ("number", "5//round"),
     ] {

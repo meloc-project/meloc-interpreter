@@ -331,12 +331,7 @@ fn characters_are_what_a_person_sees() {
 
 #[test]
 fn attributes_do_not_accept_parentheses() {
-    for source in [
-        "1.round()",
-        "\"a\".count()",
-        "list(1).sum()",
-        "1.with-thousand-separators()",
-    ] {
+    for source in ["1.round()", "\"a\".count()", "list(1).sum()"] {
         let err = formula("number", source).unwrap_err().to_string();
         assert!(
             err.contains("does not accept parentheses"),

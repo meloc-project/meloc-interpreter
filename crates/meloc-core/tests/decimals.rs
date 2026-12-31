@@ -60,7 +60,6 @@ fn numbers_with_too_many_decimals_cannot_be_written() {
     for (type_expr, formula) in [
         ("text", "1.divide(1000000007).as-text"),
         ("text", "\"{1.divide(1000000007)}\""),
-        ("text", "1.divide(1000000007).with-thousand-separators"),
         ("text", "list(1, 1.divide(1000000007)).as-text"),
         ("number", "1.divide(1000000007)"),
         ("list(number)", "list(1, 1.divide(1000000007))"),

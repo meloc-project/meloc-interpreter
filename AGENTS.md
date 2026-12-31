@@ -380,7 +380,6 @@ Justification: the type is the only thing that says whether a value may be missi
 
 #### 18.6. Native properties and functions added for numbers and lists
 - `list.sum`: property; total sum of all items; all items must be numbers.
-- `number.with-thousand-separators`: property; ISO thousand separators (groups of three digits separated by a space); sign and fractional part preserved.
 
 #### 18.7. Text literal escapes in formulas
 Text literals in formulas support `\n` (real newline, U+000A), `\\` (backslash), `\"` (double quote), `\{` and `\}` (literal braces). The escape is parsed by the formula lexer; `to_meloc()` re-escapes them so the output is re-parseable.
@@ -423,7 +422,6 @@ The limits of values apply to the results of native properties, functions, and i
 - The first one that is not met is reported, in the order of the document.
 
 #### 18.10. Open decisions (pending confirmation)
-- **ISO thousand separator character**: currently a normal space (U+0020). Should it be a narrow no-break space (U+200A) instead? Suggestion: keep U+0020 for simplicity and compatibility.
 - **Canonical `Structure` output form**: currently `name(prop: value, ...)`. Is this the definitive form? Suggestion: yes, it is consistent with constructor syntax.
 - **Nested structures inside `list(...)`**: already implemented; `list(person)` is valid if `person` is a defined structure. Suggestion: keep.
 
@@ -519,7 +517,6 @@ Numbers provide the following native properties and functions:
 - `round-to(decimal-places: number) → number`: rounds the number to the specified decimal places; decimal places must be a whole number.
 - `round-up → number`: rounds the number up.
 - `subtract(number: number) → number`: performs an arithmetic subtraction.
-- `with-thousand-separators → text`: formats the number with ISO thousand separators (groups of three digits separated by a space); sign and fractional part are preserved.
 
 ### 13.OLD. Texts
 

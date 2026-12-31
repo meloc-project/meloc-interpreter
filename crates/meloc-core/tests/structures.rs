@@ -12,7 +12,7 @@ name: hello-person
 
 output:
   type: text
-  formula: "Hello, {greeted.name}! You are ".add(greeted.age.with-thousand-separators).add(" years old.")
+  formula: "Hello, {greeted.name}! You are {greeted.age} years old."
 
 derived:
   -
@@ -208,7 +208,7 @@ fn structure_used_in_input() {
     assert_eq!(
         result.output,
         Some(RuntimeValue::Text(
-            "Hello, world! You are 4 500 000 000 years old.".to_string()
+            "Hello, world! You are 4500000000 years old.".to_string()
         ))
     );
 }
@@ -592,22 +592,6 @@ output:
 }
 
 #[test]
-fn with_thousand_separators_number() {
-    let src = r#"doctype: meloc@0.1.0/module
-name: t
-output:
-    type: text
-    formula: 4500000000.with-thousand-separators
-"#;
-    let m = parse_module(src).unwrap();
-    let result = execute_module(&m, &BTreeMap::new()).unwrap();
-    assert_eq!(
-        result.output,
-        Some(RuntimeValue::Text("4 500 000 000".to_string()))
-    );
-}
-
-#[test]
 fn native_names_are_available_in_structures() {
     let run = |property: &str, read: &str| {
         let source = format!(
@@ -624,22 +608,6 @@ fn native_names_are_available_in_structures() {
     // structures have no native properties
     let err = run("size", "values").unwrap_err().to_string();
     assert!(err.starts_with("error[type/unknown-member]"), "{err}");
-}
-
-#[test]
-fn with_thousand_separators_negative_and_decimal() {
-    let src = r#"doctype: meloc@0.1.0/module
-name: t
-output:
-    type: text
-    formula: -1234567.89.with-thousand-separators
-"#;
-    let m = parse_module(src).unwrap();
-    let result = execute_module(&m, &BTreeMap::new()).unwrap();
-    assert_eq!(
-        result.output,
-        Some(RuntimeValue::Text("-1 234 567.89".to_string()))
-    );
 }
 
 #[test]

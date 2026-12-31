@@ -25,10 +25,6 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
             }
             "is-even" => Ok(RuntimeValue::Assertion(n.clone() % rat(2) == rat(0))),
             "is-odd" => Ok(RuntimeValue::Assertion(n.clone() % rat(2) != rat(0))),
-            "with-thousand-separators" => {
-                check_writable(base)?;
-                Ok(RuntimeValue::Text(with_thousand_separators(n)))
-            }
             _ => Err(MelocDiagnostic::new(
                 ErrorCode::TypeUnknownMember,
                 format!("unknown number property '{name}'"),
@@ -256,9 +252,6 @@ pub(crate) fn call_method(
             } else {
                 Ok(RuntimeValue::Number(n.clone()))
             }
-        }
-        (RuntimeValue::Number(n), "with-thousand-separators") => {
-            Ok(RuntimeValue::Text(with_thousand_separators(n)))
         }
         (RuntimeValue::Text(s), "contains") => {
             let a = eval_arg(args, "text", 0, ctx)?;
@@ -860,37 +853,6 @@ fn as_number(v: &RuntimeValue) -> Result<BigRational> {
             ErrorCode::TypeMismatch,
             "expected a number",
         )),
-    }
-}
-
-/// Formats a number with thousand separators following ISO 80000-1: groups of
-/// three digits in the integer part separated by a space; sign and fractional
-/// part (including the decimals that repeat) are preserved unchanged.
-fn with_thousand_separators(n: &BigRational) -> String {
-    let text = RuntimeValue::Number(n.clone()).to_text();
-    let (sign, rest) = if let Some(rest) = text.strip_prefix('-') {
-        ("-", rest)
-    } else {
-        ("", text.as_str())
-    };
-    let (int_part, frac_part) = match rest.split_once('.') {
-        Some((a, b)) => (a, Some(b)),
-        None => (rest, None),
-    };
-    let grouped: String = int_part
-        .chars()
-        .rev()
-        .collect::<Vec<_>>()
-        .chunks(3)
-        .map(|chunk| chunk.iter().collect::<String>())
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .rev()
-        .collect();
-    match frac_part {
-        Some(frac) => format!("{sign}{grouped}.{frac}"),
-        None => format!("{sign}{grouped}"),
     }
 }
 
