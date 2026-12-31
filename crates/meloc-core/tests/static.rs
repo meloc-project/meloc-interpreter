@@ -13,12 +13,12 @@ name: t
 static:
     -
         name: base
+        access: open
         type: number
         value: 10
     -
         name: greeting
         type: text
-        access: private
         value: "hello"
 output:
     type: number
@@ -42,10 +42,12 @@ name: t
 static:
     -
         name: base
+        access: open
         type: number
         value: 10
     -
         name: doubled
+        access: open
         type: number
         value: base.add(10)
 output:
@@ -188,18 +190,22 @@ name: t
 static:
     -
         name: labels
+        access: open
         type: list(text)
         value: list("a", "b")
     -
         name: matrix
+        access: open
         type: list(list(number))
         value: list(list(1, 2), list(3))
     -
         name: maybe-number
+        access: open
         type: number?
         value: none
     -
         name: optional-items
+        access: open
         type: list(text?)?
         value: list("a", none)
 output:
@@ -285,7 +291,7 @@ output:
 }
 
 #[test]
-fn static_access_open_private_and_invalid() {
+fn static_access_open_omitted_and_invalid() {
     let open = module(
         r#"doctype: meloc@0.1.0/module
 name: t
@@ -310,7 +316,6 @@ static:
         name: x
         type: number
         value: 1
-        access: private
 output:
     type: number
     formula: x
@@ -328,7 +333,7 @@ static:
         access: controlled
 "#;
     // `controlled` is only valid for `data` properties (which admit mutation);
-    // `data` is not implemented in the MVP, so `static` only accepts `open`/`private`.
+    // `data` is not implemented in the MVP, so `static` only accepts `open`.
     assert!(parse_module(controlled_src).is_err());
 
     let invalid_src = r#"doctype: meloc@0.1.0/module

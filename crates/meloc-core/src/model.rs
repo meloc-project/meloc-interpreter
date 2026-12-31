@@ -13,7 +13,7 @@ pub struct Input {
     pub rules: Rules,
 }
 
-/// Access rule for static and derived properties.
+/// Access of static and derived properties: private unless declared as open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StaticAccess {
     Open,

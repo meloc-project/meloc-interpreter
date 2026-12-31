@@ -421,6 +421,7 @@ name: t
 static:
     -
         name: base
+        access: open
         type: number
         value: 1
 output:

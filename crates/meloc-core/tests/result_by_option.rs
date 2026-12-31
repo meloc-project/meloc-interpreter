@@ -36,6 +36,7 @@ static:
 derived:
   -
     name: a
+    access: open
 {fields}
   -
     name: later

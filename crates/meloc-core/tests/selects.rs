@@ -30,6 +30,7 @@ inputs:
 static:
   -
     name: first
+    access: open
     type: player
     value: player.x
   -

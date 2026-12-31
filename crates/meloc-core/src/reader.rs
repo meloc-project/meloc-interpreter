@@ -136,10 +136,13 @@ fn parse_intention(value: &Value) -> Result<Option<String>> {
 fn parse_access(value: &Value) -> Result<StaticAccess> {
     match as_text(value, "access")?.as_str() {
         "open" => Ok(StaticAccess::Open),
-        "private" => Ok(StaticAccess::Private),
+        "private" => Err(invalid(
+            ErrorCode::FieldInvalidOption,
+            "a property is already private unless it declares 'access: open'; remove the field",
+        )),
         other => Err(invalid(
             ErrorCode::FieldInvalidOption,
-            format!("invalid access '{other}': expected 'open' or 'private'"),
+            format!("invalid access '{other}': expected 'open'"),
         )),
     }
 }
@@ -189,7 +192,7 @@ fn parse_static(pairs: &[(String, Value)]) -> Result<Static> {
     let mut rules = Vec::new();
     let mut name = None;
     let mut type_expr = None;
-    let mut access = StaticAccess::Open;
+    let mut access = StaticAccess::Private;
     let mut value_str = None;
     let mut intention = None;
 
@@ -331,7 +334,7 @@ fn parse_derived(pairs: &[(String, Value)]) -> Result<Derived> {
     let mut rules = Vec::new();
     let mut name = None;
     let mut type_expr = None;
-    let mut access = StaticAccess::Open;
+    let mut access = StaticAccess::Private;
     let mut formula = None;
     let mut table = None;
     let mut intention = None;

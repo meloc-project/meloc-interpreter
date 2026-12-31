@@ -42,7 +42,7 @@ fn version_is_a_complete_semantic_version() {
 }
 
 #[test]
-fn private_properties_are_only_visible_from_inside() {
+fn properties_are_private_unless_they_are_open() {
     let source = |access: &str| {
         format!(
             r#"doctype: meloc@0.1.0/module
@@ -51,28 +51,29 @@ static:
   -
     name: base
     type: number
-    access: {access}
-    value: 1
+{access}    value: 1
 derived:
   -
     name: next
     type: number
-    access: {access}
-    formula: base.add(1)
+{access}    formula: base.add(1)
 output:
   type: number
   formula: next.add(base)
 "#
         )
     };
-    for (access, visible) in [("open", true), ("private", false)] {
+    for (access, visible) in [("    access: open\n", true), ("", false)] {
         let module = parse_module(&source(access)).unwrap();
         let result = execute_module(&module, &BTreeMap::new()).unwrap();
         assert_eq!(result.output.unwrap().to_text(), "3");
         assert_eq!(result.statics.contains_key("base"), visible, "{access}");
         assert_eq!(result.deriveds.contains_key("next"), visible, "{access}");
     }
-    assert!(parse_module(&source("controlled")).is_err());
+    // there is only one way to declare a private property
+    let err = parse_module(&source("    access: private\n")).unwrap_err();
+    assert!(err.to_string().contains("already private"), "{err}");
+    assert!(parse_module(&source("    access: controlled\n")).is_err());
 }
 
 #[test]

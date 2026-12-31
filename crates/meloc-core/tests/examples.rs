@@ -11,7 +11,6 @@ static:
     name: rate
     intention: The discount of big orders.
     type: number
-    access: private
     value: 0.1
 inputs:
   -
@@ -28,7 +27,6 @@ derived:
     name: discount
     intention: Orders over 100 € get a 10% discount.
     type: number
-    access: private
     formula: if total > 100 then total.multiply(rate) else 0
   -
     name: notes

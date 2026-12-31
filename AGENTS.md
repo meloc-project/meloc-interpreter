@@ -179,13 +179,13 @@ These are the properties available:
 - `intention`: points directly to the field `intention`. Not modifiable.
 - `version`: points directly to the field `version`. Not modifiable.
 - _Inputs_: each property included in the field `inputs` is made accessible individually. They are not modifiable.
-- _Data_: each property included in the field `data` that has not the rule `access` set to `private` is made accessible individually. If a property has the rule `access` set to `controlled`, it is not modifiable.
-- _Devived_: each property included in the field `derived` that has not the rule `access` set to `private` is made accessible. These properties are not modifiable.
+- _Data_: each property included in the field `data` that has the rule `access` set to `open` or `controlled` is made accessible individually. If a property has the rule `access` set to `controlled`, it is not modifiable.
+- _Devived_: each property included in the field `derived` that has the rule `access` set to `open` is made accessible. These properties are not modifiable.
 
 Modules can also offer **functions**. They are callable formulas that may just return data —operations— or rather modify data —actions. Functions are not modifiable.
 
-- _Operations_: each function included in the field `operations` that has not the rule `access` set to `private` is made accessible individually.
-- _Actions_: each function included in the field `actions` that has not the rule `access` set to `private` is made accessible individually.
+- _Operations_: each function included in the field `operations` that has the rule `access` set to `open` is made accessible individually.
+- _Actions_: each function included in the field `actions` that has the rule `access` set to `open` is made accessible individually.
 
 ### 5. A Module's Life Cycle
 
@@ -201,13 +201,14 @@ When a module is executed:
 
 Modules can be seen from two points of view relating to access control: **inside** and **outside**. Everytime a property is read or modified from the module’s properties or actions, we say it is being read or modified from _inside_. When there is an attempt to read or modify a module’s property from the interpreter —or in future releases, from another module consuming it as a dependency—, we say it is being read or modified from _outside_.
 
-Properties can indicate up to three different access control rules using the field `access`. This field is available for almost all properties —the exception are input properties. The three accepted values are:
+Properties are private by default: only the module itself can read or modify them, and from outside it is like they did not exist. The field `access` opens them. It is available for almost all properties —the exception are input properties. The accepted values are:
 
 - `open`: allows everyone reading the value. For data properties, it also allows everyone modifying the value.
 - `controlled`: only available for data properties. It allows everyone reading the value, but modifications are not allowed from outside the module.
-- `private`: allows only reading or modifying the property from inside. From outside, it is like the property did not exist.
 
-> **MVP note:** `data` is not implemented yet, so in this MVP `static`, `structures` properties and `derived` properties only accept `open` or `private`. `controlled` will be valid once `data` properties are implemented.
+`private` is not a value of `access`: there is only one way to declare a private property, which is omitting the field.
+
+> **MVP note:** `data` is not implemented yet, so in this MVP `static` and `derived` properties only accept `open`. `controlled` will be valid once `data` properties are implemented.
 
 ### 7. Safe names
 
@@ -275,7 +276,7 @@ The field `static` defines the structured info that the module holds internally,
 
 - `name`: mandatory. Admits a safe name.
 - `type`: mandatory. Admits a type expression.
-- `access`: optional. Admits `open` or `private`. Default is `open`.
+- `access`: optional. Its only value is `open`. Without it, the property is private.
 - `value`: mandatory. Admits a formula expression.
 
 ### 16. Module Structures
@@ -307,7 +308,7 @@ The field `derived` defines calculated properties. It is optional and contains a
 
 - `name`: mandatory. Admits a safe name. Unique within the module.
 - `type`: mandatory. Admits a type expression: `assertion`, `number`, `text`, `list(...)`, another structure name, or any of those with the optional modifier (`?`).
-- `access`: optional. Admits `open` or `private`. Default is `open`. Private properties are left out of the `ExecutionResult`.
+- `access`: optional. Its only value is `open`. Without it, the property is private. Private properties are left out of the `ExecutionResult`.
 - `formula`: admits a formula expression that can reference `static`, `input`, other `derived` properties and `structures`.
 - `result-by-option`: a dictionary with `property` (the name of a property that holds an option) and `results` (a formula for each option of its select, and one for `none` if the property is optional).
 
