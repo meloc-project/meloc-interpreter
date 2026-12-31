@@ -705,26 +705,6 @@ output:
         &[],
     ),
     (
-        "value/not-a-number",
-        r#"doctype: meloc@0.1.0/module
-name: t
-output:
-  type: number
-  formula: "five".as-number
-"#,
-        &[],
-    ),
-    (
-        "value/not-an-assertion",
-        r#"doctype: meloc@0.1.0/module
-name: t
-output:
-  type: assertion
-  formula: "maybe".as-assertion
-"#,
-        &[],
-    ),
-    (
         "value/limit-exceeded",
         r#"doctype: meloc@0.1.0/module
 name: t

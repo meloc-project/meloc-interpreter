@@ -55,22 +55,12 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
                 } else {
                     parse_rational(s).ok()
                 };
-                number.map(RuntimeValue::Number).ok_or_else(|| {
-                    MelocDiagnostic::new(
-                        ErrorCode::ValueNotANumber,
-                        format!("text '{s}' cannot be interpreted as number"),
-                    )
-                })
+                Ok(number.map_or(RuntimeValue::None, RuntimeValue::Number))
             }
             "as-assertion" => match s.as_str() {
                 "yes" => Ok(RuntimeValue::Assertion(true)),
                 "no" => Ok(RuntimeValue::Assertion(false)),
-                _ => Err(MelocDiagnostic::new(
-                    ErrorCode::ValueNotAnAssertion,
-                    format!(
-                        "text '{s}' cannot be interpreted as assertion; expected 'yes' or 'no'"
-                    ),
-                )),
+                _ => Ok(RuntimeValue::None),
             },
             _ => Err(MelocDiagnostic::new(
                 ErrorCode::TypeUnknownMember,

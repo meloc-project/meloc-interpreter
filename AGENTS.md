@@ -533,9 +533,9 @@ The following rules can be added for any number property or output:
 Texts provide the following native properties and functions:
 
 - `add(text: text) → text`: concatenates a text at the end.
-- `as-assertion → assertion`: reads a `yes`/`no` text as an assertion; any other text is an error.
+- `as-assertion → assertion?`: reads a `yes`/`no` text as an assertion, or returns `none` for any other text.
 - `as-list → list(text)`: returns the list of one-character texts.
-- `as-number → number`: reads the text as a number; invalid text is an error.
+- `as-number → number?`: reads the text as a number, or returns `none` when it is not one. The error of using the result without checking it MUST say that `as-number` returned the `none` (`conversion_hint` in `formula/types.rs`); the same applies to `as-assertion`.
 - `as-text → text`: returns the text itself.
 - `capitalized → text`: uppercases the first letter and leaves the rest unchanged.
 - `contains(text: text) → assertion`: checks if the text contains the exact specified text. Returns an assertion.

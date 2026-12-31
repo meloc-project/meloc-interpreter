@@ -155,11 +155,11 @@ fn text_native_properties_and_functions() {
     for (expr, expected) in cases {
         assert_valid(expr, expected);
     }
-    assert_invalid("\"abc\".as-number");
-    assert_invalid("\"5x\".as-number");
-    assert_invalid("\"true\".as-assertion");
-    assert_invalid("\"1\".as-assertion");
-    assert_invalid("\"YES\".as-assertion");
+    assert_valid("\"abc\".as-number", "none");
+    assert_valid("\"5x\".as-number", "none");
+    assert_valid("\"true\".as-assertion", "none");
+    assert_valid("\"1\".as-assertion", "none");
+    assert_valid("\"YES\".as-assertion", "none");
     assert_invalid("\"some\".as-presence");
     assert_invalid("\"a\".add(1)");
     assert_invalid("\"a\".add(\"b\", text: \"c\")");

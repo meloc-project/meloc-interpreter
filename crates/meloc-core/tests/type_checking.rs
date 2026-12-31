@@ -269,11 +269,7 @@ fn errors_name_the_property_and_suggest_the_check() {
 
 #[test]
 fn errors_that_depend_on_values_are_left_to_execution() {
-    for (type_expr, formula) in [
-        ("number", "1.divide(0)"),
-        ("number", "numbers.get(10)"),
-        ("number", "title.as-number"),
-    ] {
+    for (type_expr, formula) in [("number", "1.divide(0)"), ("number", "numbers.get(10)")] {
         let m = module(type_expr, formula);
         validate_module(&m).unwrap();
         assert!(execute_module(&m, &BTreeMap::new()).is_err(), "{formula}");

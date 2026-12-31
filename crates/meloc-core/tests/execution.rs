@@ -117,8 +117,10 @@ fn text_to_number() {
             .to_text(),
         "-8.75"
     );
-    assert!(evaluate_formula(r#""abc".as-number"#, &ctx).is_err());
-    assert!(evaluate_formula(r#""5x".as-number"#, &ctx).is_err());
+    for text in ["abc", "5x"] {
+        let value = evaluate_formula(&format!("\"{text}\".as-number"), &ctx).unwrap();
+        assert_eq!(value.to_meloc(), "none");
+    }
 }
 
 #[test]

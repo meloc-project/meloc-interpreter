@@ -298,7 +298,6 @@ fn number_details() {
         ("0.125.round-to(2)", "0.13"),
         ("(-0.125).round-to(2)", "-0.13"),
         ("0.power(0)", "1"),
-        ("\"-8.75\".as-number", "-8.75"),
     ] {
         assert_eq!(formula("number", source).unwrap(), expected, "{source}");
     }
@@ -308,7 +307,7 @@ fn number_details() {
         "\"- 5\".as-number",
         "\"1 000\".as-number",
     ] {
-        assert!(formula("number", source).is_err(), "{source}");
+        assert_eq!(formula("number?", source).unwrap(), "none", "{source}");
     }
 }
 
@@ -369,14 +368,63 @@ fn as_number_only_reads_the_form_of_numbers() {
         ("-0.(3)", "-0.(3)"),
         ("0.1(6)", "0.1(6)"),
     ] {
-        let result = formula("number", &format!("\"{text}\".as-number"));
+        let result = formula("number?", &format!("\"{text}\".as-number"));
         assert_eq!(result.expect(text), expected);
     }
     for text in [
         ".", "-", "+", "-.", "5.", ".5", "+5", "--5", "+-5", "...", "5...", "0.3...", "5(3)",
         "0.()", "0.(3", "0.3)", "0.(3)4", "0.(-3)", "1.2.3", "1/2", "٣",
     ] {
-        let err = formula("number", &format!("\"{text}\".as-number")).expect_err(text);
-        assert_eq!(err.code, ErrorCode::ValueNotANumber, "{text}");
+        let result = formula("number?", &format!("\"{text}\".as-number"));
+        assert_eq!(result.expect(text), "none", "{text}");
     }
+}
+
+#[test]
+fn a_converted_text_must_be_checked_before_using_it() {
+    for (type_expr, source, reason, solution) in [
+        (
+            "number",
+            "\"12\".as-number.multiply(2)",
+            "'as-number' returns none when the text is not a number",
+            "derived property",
+        ),
+        (
+            "number",
+            "\"12\".as-number",
+            "'as-number' returns none when the text is not a number",
+            "'number' was expected",
+        ),
+        (
+            "number",
+            "2.multiply(\"12\".as-number)",
+            "'as-number' returns none when the text is not a number",
+            "derived property",
+        ),
+        (
+            "text",
+            "if \"yes\".as-assertion then \"a\" else \"b\"",
+            "'as-assertion' returns none when the text is not 'yes' or 'no'",
+            "derived property",
+        ),
+        (
+            "list(number)",
+            "list(\"1\", \"x\").transform(it.as-number.add(1))",
+            "'as-number' returns none when the text is not a number",
+            "'transform(it.as-number).filter(it = some)'",
+        ),
+    ] {
+        let err = formula(type_expr, source).expect_err(source);
+        assert_eq!(err.code, ErrorCode::TypePossiblyNone, "{source}");
+        assert!(err.to_string().contains(reason), "{err}");
+        assert!(err.to_string().contains(solution), "{err}");
+    }
+    assert_eq!(
+        formula(
+            "list(number)?",
+            "list(\"1\", \"x\").transform(it.as-number).filter(it = some)"
+        )
+        .unwrap(),
+        "list(1)"
+    );
 }

@@ -522,6 +522,46 @@ fn presence_check(cond: &Expr) -> Option<&Expr> {
     }
 }
 
+/// Explains where the `none` comes from when a text is converted.
+fn conversion_reason(expr: &Expr) -> Option<String> {
+    let Expr::PropertyAccess { name, .. } = expr else {
+        return None;
+    };
+    let expected = match name.as_str() {
+        "as-number" => "a number",
+        "as-assertion" => "'yes' or 'no'",
+        _ => return None,
+    };
+    Some(format!(
+        " because '{name}' returns none when the text is not {expected}"
+    ))
+}
+
+fn conversion_hint(expr: &Expr) -> Option<String> {
+    let reason = conversion_reason(expr)?;
+    let Expr::PropertyAccess { base, name } = expr else {
+        return None;
+    };
+    Some(match full_name(base) {
+        // a derived property cannot use `it`
+        Some(base) if base == "it" || base.starts_with("it.") => format!(
+            "{reason}; convert all the items first and remove the empty ones, with 'transform({base}.{name}).filter(it = some)'"
+        ),
+        _ => format!(
+            "{reason}; declare the result of '{name}' as a derived property and check it first with 'if ... = some'"
+        ),
+    })
+}
+
+/// The same explanation, for a formula whose whole result is the conversion.
+pub(crate) fn conversion_note(source: &str, env: &TypeEnv) -> String {
+    parse_formula(source)
+        .ok()
+        .filter(|expr| checkable(expr, env).is_none())
+        .and_then(|expr| conversion_reason(&expr))
+        .unwrap_or_default()
+}
+
 fn presence_hint(expr: &Expr, env: &TypeEnv) -> String {
     match expr {
         Expr::Property(name) if name == "it" => {
@@ -531,8 +571,10 @@ fn presence_hint(expr: &Expr, env: &TypeEnv) -> String {
             Some((name, _)) => {
                 format!("; check it first with 'if {name} = some then ... else ...'")
             }
-            None => "; declare it as a derived property and check it first with 'if ... = some'"
-                .to_string(),
+            None => conversion_hint(expr).unwrap_or_else(|| {
+                "; declare it as a derived property and check it first with 'if ... = some'"
+                    .to_string()
+            }),
         },
     }
 }

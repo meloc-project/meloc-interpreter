@@ -114,8 +114,6 @@ error_codes! {
     ValueOutOfRange = "value/out-of-range",
     ValuePositionNotFound = "value/position-not-found",
     ValueNoExactRoot = "value/no-exact-root",
-    ValueNotANumber = "value/not-a-number",
-    ValueNotAnAssertion = "value/not-an-assertion",
     ValueLimitExceeded = "value/limit-exceeded",
     ExampleNotMet = "example/not-met",
 }

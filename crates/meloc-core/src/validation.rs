@@ -4,7 +4,7 @@ use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use crate::execution::check_examples;
 use crate::formula::order::{calculation_order, constructor_names, dependency_order};
 use crate::formula::parser::{MAX_LEVELS, too_deep};
-use crate::formula::types::{Type, TypeEnv, formula_type};
+use crate::formula::types::{Type, TypeEnv, conversion_note, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
 use crate::model::{Calculation, Derived, Module, ResultByOption, Structure};
 use crate::value::RuntimeValue;
@@ -45,7 +45,14 @@ pub(crate) fn check_formula_type(
     if !expected.accepts(&actual) {
         return Err(MelocDiagnostic::new(
             expected.error_code(&actual),
-            format!("{field} '{source}' is type [{actual}], but '{type_expr}' was expected"),
+            format!(
+                "{field} '{source}' is type [{actual}], but '{type_expr}' was expected{}",
+                if expected.error_code(&actual) == ErrorCode::TypePossiblyNone {
+                    conversion_note(source, env)
+                } else {
+                    String::new()
+                }
+            ),
         )
         .within(place));
     }
