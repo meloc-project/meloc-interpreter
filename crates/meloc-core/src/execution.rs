@@ -11,6 +11,7 @@ use crate::validation::{
 };
 use crate::value::RuntimeValue;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// The properties that can be read from outside, without the private ones.
 #[derive(Debug)]
@@ -177,12 +178,9 @@ fn calculate(
 
     // Each derived property can see inputs, statics and the deriveds that its
     // formula uses, which are evaluated first.
-    let mut deriveds: BTreeMap<String, RuntimeValue> = BTreeMap::new();
+    let mut ctx = EvalContext::with_statics(resolved, statics.clone(), structures)
+        .with_selects(&module.selects);
     for derived in deriveds_in_order(module)? {
-        let mut ctx =
-            EvalContext::with_statics(resolved.clone(), statics.clone(), structures.clone())
-                .with_selects(&module.selects);
-        ctx.deriveds = deriveds.clone();
         let place = format!("derived '{}'", derived.name);
         let value = match &derived.calculation {
             Calculation::Formula(formula) => {
@@ -221,14 +219,10 @@ fn calculate(
         derived
             .rules
             .check(&format!("derived '{}'", derived.name), &value, &statics)?;
-        deriveds.insert(derived.name.clone(), value);
+        Arc::make_mut(&mut ctx.deriveds).insert(derived.name.clone(), value);
     }
 
     let output = if let Some(output) = &module.output {
-        let mut ctx =
-            EvalContext::with_statics(resolved.clone(), statics.clone(), structures.clone())
-                .with_selects(&module.selects);
-        ctx.deriveds = deriveds.clone();
         let value = evaluate_formula(&output.formula, &ctx).map_err(|err| err.within("output"))?;
         if !crate::validation::value_matches_type(&value, &output.type_expr) {
             if let Some(detail) = crate::validation::list_item_mismatch(&value, &output.type_expr) {
@@ -252,9 +246,9 @@ fn calculate(
 
     Ok(ExecutionResult {
         output,
-        inputs: resolved,
+        inputs: Arc::unwrap_or_clone(ctx.inputs),
         statics,
-        deriveds,
+        deriveds: Arc::unwrap_or_clone(ctx.deriveds),
     })
 }
 

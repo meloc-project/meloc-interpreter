@@ -61,3 +61,31 @@ fn types_have_up_to_100_levels() {
         assert!(err.starts_with("error[syntax/too-deep]: output"), "{err}");
     }
 }
+
+/// Copying every value for each property or item made these sizes very slow.
+#[test]
+fn many_values_are_shared_and_not_copied() {
+    let mut source = String::from("doctype: meloc@0.1.0/module\nname: t\nstructures:\n");
+    let count = 1000;
+    for i in 0..count {
+        let type_expr = match i {
+            0 => "number".to_string(),
+            _ => format!("s{}", i - 1),
+        };
+        source += &format!(
+            "  -\n    name: s{i}\n    properties:\n      -\n        name: p\n        type: {type_expr}\n"
+        );
+    }
+    source += "static:\n  -\n    name: many\n    type: list(number)\n    value: repeated-list(1, 50000)\nderived:\n";
+    for i in 0..count {
+        let value = match i {
+            0 => "1".to_string(),
+            _ => format!("v{}", i - 1),
+        };
+        source += &format!("  -\n    name: v{i}\n    type: s{i}\n    formula: s{i}(p: {value})\n");
+    }
+    source += "output:\n  type: number\n  formula: many.transform(it.add(1)).sum\n";
+    let module = meloc_core::parse_module(&source).unwrap();
+    let result = meloc_core::execute_module(&module, &Default::default()).unwrap();
+    assert_eq!(result.output.unwrap().to_meloc(), "100000");
+}

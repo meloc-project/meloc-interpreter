@@ -9,6 +9,7 @@ use crate::formula::{EvalContext, evaluate_formula};
 use crate::model::{Calculation, Derived, Module, ResultByOption, Structure};
 use crate::value::RuntimeValue;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// The version of the Meloc specification that this interpreter supports.
 pub const SPEC_VERSION: &str = "0.1.0";
@@ -60,7 +61,6 @@ pub(crate) fn check_formula_type(
 }
 
 pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
-    let mut statics = BTreeMap::new();
     let structures: BTreeMap<String, Structure> = module
         .structures
         .iter()
@@ -68,6 +68,8 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
         .map(|s| (s.name.clone(), s))
         .collect();
     let mut env = TypeEnv::new(&structures, &module.selects);
+    let mut ctx =
+        EvalContext::new(BTreeMap::new(), structures.clone()).with_selects(&module.selects);
     let formulas: Vec<_> = module
         .statics
         .iter()
@@ -97,8 +99,6 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
             &env,
         )?;
         env.declare(&property.name, &property.type_expr);
-        let ctx = EvalContext::with_statics(BTreeMap::new(), statics.clone(), structures.clone())
-            .with_selects(&module.selects);
         let value = evaluate_formula(&property.value, &ctx)
             .map_err(|err| err.within(&format!("static '{}'", property.name)))?;
         if !value_matches_type(&value, &property.type_expr) {
@@ -114,10 +114,10 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
         }
         property
             .rules
-            .check(&format!("static '{}'", property.name), &value, &statics)?;
-        statics.insert(property.name.clone(), value);
+            .check(&format!("static '{}'", property.name), &value, &ctx.statics)?;
+        Arc::make_mut(&mut ctx.statics).insert(property.name.clone(), value);
     }
-    Ok(statics)
+    Ok(Arc::unwrap_or_clone(ctx.statics))
 }
 
 /// Checks that a table has exactly one result for each option of its select,

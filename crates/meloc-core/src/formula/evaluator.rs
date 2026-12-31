@@ -7,21 +7,24 @@ use crate::value::RuntimeValue;
 use num_rational::BigRational;
 use std::collections::BTreeMap;
 use std::str::FromStr;
+use std::sync::Arc;
 
 use super::native::{attribute, call_method, repeated_list, rounded_root, within_limits};
 use super::parser::{BinOp, Expr, parse_formula};
 use super::types::{Type, bind};
 
+/// What a formula can use. The properties are shared, not copied, because each
+/// item of a list is evaluated in its own context.
 #[derive(Clone)]
 pub struct EvalContext {
-    pub inputs: BTreeMap<String, RuntimeValue>,
-    pub statics: BTreeMap<String, RuntimeValue>,
+    pub inputs: Arc<BTreeMap<String, RuntimeValue>>,
+    pub statics: Arc<BTreeMap<String, RuntimeValue>>,
     /// User-defined structures, keyed by name, preserving property order.
-    pub structures: BTreeMap<String, Structure>,
+    pub structures: Arc<BTreeMap<String, Structure>>,
     /// Named enumerations, keyed by name.
-    pub selects: BTreeMap<String, Select>,
+    pub selects: Arc<BTreeMap<String, Select>>,
     /// Derived properties already evaluated, in declaration order.
-    pub deriveds: BTreeMap<String, RuntimeValue>,
+    pub deriveds: Arc<BTreeMap<String, RuntimeValue>>,
     pub it: Option<RuntimeValue>,
     /// The `it` of the it expression that contains the current one.
     pub outer_it: Option<RuntimeValue>,
@@ -35,11 +38,11 @@ impl EvalContext {
         structures: BTreeMap<String, Structure>,
     ) -> Self {
         Self {
-            inputs,
-            statics: BTreeMap::new(),
-            structures,
-            selects: BTreeMap::new(),
-            deriveds: BTreeMap::new(),
+            inputs: Arc::new(inputs),
+            statics: Arc::default(),
+            structures: Arc::new(structures),
+            selects: Arc::default(),
+            deriveds: Arc::default(),
             it: None,
             outer_it: None,
             accumulated: None,
@@ -52,11 +55,11 @@ impl EvalContext {
         structures: BTreeMap<String, Structure>,
     ) -> Self {
         Self {
-            inputs,
-            statics,
-            structures,
-            selects: BTreeMap::new(),
-            deriveds: BTreeMap::new(),
+            inputs: Arc::new(inputs),
+            statics: Arc::new(statics),
+            structures: Arc::new(structures),
+            selects: Arc::default(),
+            deriveds: Arc::default(),
             it: None,
             outer_it: None,
             accumulated: None,
@@ -64,7 +67,7 @@ impl EvalContext {
     }
 
     pub fn with_selects(mut self, selects: &[Select]) -> Self {
-        self.selects = selects_by_name(selects);
+        self.selects = Arc::new(selects_by_name(selects));
         self
     }
 }
@@ -101,14 +104,14 @@ pub fn evaluate_formula_with_explain(source: &str, ctx: &EvalContext) -> Result<
     if ctx.inputs.is_empty() {
         trace.push("context.inputs: <empty>".to_string());
     } else {
-        for (name, value) in &ctx.inputs {
+        for (name, value) in ctx.inputs.iter() {
             trace.push(format!("context.input.{name}: {}", value.to_meloc()));
         }
     }
     if ctx.statics.is_empty() {
         trace.push("context.statics: <empty>".to_string());
     } else {
-        for (name, value) in &ctx.statics {
+        for (name, value) in ctx.statics.iter() {
             trace.push(format!("context.static.{name}: {}", value.to_meloc()));
         }
     }
