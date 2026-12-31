@@ -437,3 +437,45 @@ fn there_is_only_one_way_to_replace() {
         assert_invalid(formula);
     }
 }
+
+#[test]
+fn roots_that_are_not_exact_are_rounded_right_after_them() {
+    for (expr, expected) in [
+        ("2.root(2).round-to(4)", "1.4142"),
+        ("2.root(degree: 2).round-to(decimal-places: 4)", "1.4142"),
+        ("(2.root(2)).round-to(4)", "1.4142"),
+        ("2.root(2).round", "1"),
+        ("3.root(2).round", "2"),
+        ("2.root(2).round-up", "2"),
+        ("2.root(2).round-down", "1"),
+        ("(-2).root(3).round-to(3)", "-1.26"),
+        ("(-2).root(3).round-up", "-1"),
+        ("(-2).root(3).round-down", "-2"),
+        ("1.divide(3).root(2).round-to(5)", "0.57735"),
+        ("200000000.root(2).round-to(-3)", "14000"),
+        // exact roots are rounded as any other number
+        ("9.root(2).round-up", "3"),
+        ("6.25.root(2).round", "3"),
+        ("(-6.25).root(2.add(1)).round-to(1)", "-1.8"),
+        ("(-3.375).root(3).round", "-2"),
+        ("(-3.375).root(3).round-up", "-1"),
+        (
+            "list(1, 2, 3).transform(it.root(2).round-to(2))",
+            "list(1, 1.41, 1.73)",
+        ),
+        ("2.root(2).round-to(4).multiply(100).round-to(2)", "141.42"),
+        ("2.root(2).round-to(2).multiply(100)", "141"),
+    ] {
+        assert_valid(expr, expected);
+    }
+    for expr in [
+        "2.root(2).add(1).round-to(4)",
+        "2.root(2).as-text",
+        "(-2).root(2).round",
+        "2.root(0).round",
+        "2.root(2).round-to(0.5)",
+        "2.root(4000000000).round",
+    ] {
+        assert_invalid(expr);
+    }
+}

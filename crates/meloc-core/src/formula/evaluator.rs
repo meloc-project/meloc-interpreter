@@ -8,7 +8,7 @@ use num_rational::BigRational;
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
-use super::native::{attribute, call_method, repeated_list, within_limits};
+use super::native::{attribute, call_method, repeated_list, rounded_root, within_limits};
 use super::parser::{BinOp, Expr, parse_formula};
 use super::types::{Type, bind};
 
@@ -180,6 +180,9 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
                     option: name.clone(),
                 });
             }
+            if let Some(root) = rounded_root(base, name, &[], ctx) {
+                return root.and_then(within_limits);
+            }
             let base_val = eval(base, ctx)?;
             attribute(&base_val, name).and_then(within_limits)
         }
@@ -240,6 +243,9 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
             args,
             mutate,
         } => {
+            if let Some(root) = rounded_root(base, name, args, ctx) {
+                return root.and_then(within_limits);
+            }
             let base_val = eval(base, ctx)?;
             call_method(&base_val, name, args, ctx, *mutate).and_then(within_limits)
         }

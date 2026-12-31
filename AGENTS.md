@@ -512,7 +512,7 @@ Numbers provide the following native properties and functions:
 - `modulo(by: number) → number`: retrieves the remainder from the division by the specified number, with the sign of the divisor; a zero divisor is an error.
 - `multiply(number: number) → number`: performs an arithmetic multiplication.
 - `power(of: number) → number`: performs an integer exponentiation; the exponent must be a whole number.
-- `root(degree: number) → number`: gets the exact nth root; the degree must be a positive whole number and a non-exact root is an error.
+- `root(degree: number) → number`: gets the exact nth root; the degree must be a positive whole number. A non-exact root is an error unless `round`, `round-to`, `round-up` or `round-down` is called right after it: `2.root(2).round-to(4)` returns `1.4142`. Both are calculated as a single operation (`rounded_root` in `formula/native.rs`), so the result is rounded only once.
 - `round → number`: rounds the number. Standard rounding is performed to the nearest integer.
 - `round-down → number`: rounds the number down.
 - `round-to(decimal-places: number) → number`: rounds the number to the specified decimal places; decimal places must be a whole number.

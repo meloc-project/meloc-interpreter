@@ -197,44 +197,17 @@ pub(crate) fn call_method(
             Ok(RuntimeValue::Number((n.clone() % &a + &a) % a))
         }
         (RuntimeValue::Number(n), "root") => {
-            let degree = as_number(&eval_arg(args, "degree", 0, ctx)?)?;
-            check_at_least_one("degree", &degree)?;
-            let degree = num_traits::ToPrimitive::to_u32(&degree)
-                .ok_or_else(|| limit_exceeded("the largest degree of a root is 4294967295"))?;
-            if degree == 1 {
-                return Ok(RuntimeValue::Number(n.clone()));
-            }
-            let negative = n.numer() < &num_bigint::BigInt::from(0);
-            if negative && degree % 2 == 0 {
-                return Err(MelocDiagnostic::new(
-                    ErrorCode::ValueNoExactRoot,
-                    format!(
-                        "number {} has no exact root of degree {degree}",
-                        RuntimeValue::Number(n.clone()).to_text()
-                    ),
+            let (size, negative, degree) = root_parts(n, args, ctx)?;
+            let numerator = size.numer().nth_root(degree);
+            let denominator = size.denom().nth_root(degree);
+            if &numerator.pow(degree) != size.numer() || &denominator.pow(degree) != size.denom() {
+                return Err(no_exact_root(
+                    n,
+                    degree,
+                    "; round it right after the root, such as 'root(2).round-to(4)'",
                 ));
             }
-            let num_abs = num_traits::Signed::abs(n.numer());
-            let den = n.denom();
-            let Some(num_root) = bigint_nth_root(&num_abs, degree) else {
-                return Err(MelocDiagnostic::new(
-                    ErrorCode::ValueNoExactRoot,
-                    format!(
-                        "number {} has no exact root of degree {degree}",
-                        RuntimeValue::Number(n.clone()).to_text()
-                    ),
-                ));
-            };
-            let Some(den_root) = bigint_nth_root(den, degree) else {
-                return Err(MelocDiagnostic::new(
-                    ErrorCode::ValueNoExactRoot,
-                    format!(
-                        "number {} has no exact root of degree {degree}",
-                        RuntimeValue::Number(n.clone()).to_text()
-                    ),
-                ));
-            };
-            let root = BigRational::new(num_root, den_root);
+            let root = BigRational::new(numerator, denominator);
             Ok(RuntimeValue::Number(if negative { -root } else { root }))
         }
         (RuntimeValue::Number(n), "power") => {
@@ -266,10 +239,7 @@ pub(crate) fn call_method(
             )))
         }
         (RuntimeValue::Number(n), "round-to") => {
-            let a = as_number(&eval_arg(args, "decimal-places", 0, ctx)?)?;
-            check_whole("decimal-places", &a)?;
-            let places = num_traits::ToPrimitive::to_i32(&a).ok_or_else(too_many_digits)?;
-            check_digits(u64::from(places.unsigned_abs()) * 4)?;
+            let places = decimal_places(args, ctx)?;
             let factor = num_traits::Pow::pow(rat(10), places);
             Ok(RuntimeValue::Number((n.clone() * &factor).round() / factor))
         }
@@ -601,24 +571,92 @@ fn check_item(items: &[RuntimeValue], value: &RuntimeValue, action: &str) -> Res
     Ok(())
 }
 
-fn bigint_nth_root(value: &num_bigint::BigInt, degree: u32) -> Option<num_bigint::BigInt> {
-    use num_traits::Signed;
-    let target = value.abs();
-    if target == num_bigint::BigInt::from(0) {
-        return Some(num_bigint::BigInt::from(0));
+/// The absolute value of the number, whether it is negative, and the degree.
+fn root_parts(
+    n: &BigRational,
+    args: &[(Option<String>, Expr)],
+    ctx: &EvalContext,
+) -> Result<(BigRational, bool, u32)> {
+    let degree = as_number(&eval_arg(args, "degree", 0, ctx)?)?;
+    check_at_least_one("degree", &degree)?;
+    let degree = num_traits::ToPrimitive::to_u32(&degree)
+        .ok_or_else(|| limit_exceeded("the largest degree of a root is 4294967295"))?;
+    let negative = num_traits::Signed::is_negative(n);
+    if negative && degree % 2 == 0 {
+        return Err(no_exact_root(n, degree, ""));
     }
-    let shift = target.bits() / u64::from(degree) + 1;
-    let mut lo = num_bigint::BigInt::from(0);
-    let mut hi = num_bigint::BigInt::from(1) << shift;
-    while lo <= hi {
-        let mid = (&lo + &hi) / num_bigint::BigInt::from(2);
-        match mid.pow(degree).cmp(&target) {
-            std::cmp::Ordering::Equal => return Some(mid),
-            std::cmp::Ordering::Less => lo = mid + num_bigint::BigInt::from(1),
-            std::cmp::Ordering::Greater => hi = mid - num_bigint::BigInt::from(1),
-        }
+    Ok((num_traits::Signed::abs(n), negative, degree))
+}
+
+fn no_exact_root(n: &BigRational, degree: u32, advice: &str) -> MelocDiagnostic {
+    MelocDiagnostic::new(
+        ErrorCode::ValueNoExactRoot,
+        format!(
+            "number {} has no exact root of degree {degree}{advice}",
+            RuntimeValue::Number(n.clone()).to_text()
+        ),
+    )
+}
+
+/// A root followed by a rounding, such as `2.root(2).round-to(4)`, is a single
+/// operation: the root may have endless decimals, but its rounding is exact.
+/// Returns nothing when the formula is not one of them.
+pub(crate) fn rounded_root(
+    base: &Expr,
+    rounding: &str,
+    args: &[(Option<String>, Expr)],
+    ctx: &EvalContext,
+) -> Option<Result<RuntimeValue>> {
+    let Expr::MethodCall {
+        base,
+        name,
+        args: root_args,
+        mutate: false,
+    } = base
+    else {
+        return None;
+    };
+    if name != "root" || !["round", "round-to", "round-up", "round-down"].contains(&rounding) {
+        return None;
     }
-    None
+    let calculate = || {
+        let n = as_number(&super::evaluator::eval(base, ctx)?)?;
+        let (size, negative, degree) = root_parts(&n, root_args, ctx)?;
+        let places = if rounding == "round-to" {
+            decimal_places(args, ctx)?
+        } else {
+            0
+        };
+        check_digits((u64::from(places.unsigned_abs()) * 4 + 1).saturating_mul(degree.into()))?;
+        // twice the root, in units of the last decimal place
+        let factor: BigRational = num_traits::Pow::pow(rat(10), places);
+        let power: BigRational = num_traits::Pow::pow(rat(2) * &factor, degree) * size;
+        let double = power.floor().to_integer().nth_root(degree);
+        let exact = BigRational::from_integer(double.pow(degree)) == power;
+        let one = || num_bigint::BigInt::from(1);
+        let down: num_bigint::BigInt = &double / 2;
+        let up = if exact && &double % 2 == num_bigint::BigInt::from(0) {
+            down.clone()
+        } else {
+            &down + one()
+        };
+        let units = match (rounding, negative) {
+            ("round-up", false) | ("round-down", true) => up,
+            ("round-up", true) | ("round-down", false) => down,
+            _ => (double + one()) / 2,
+        };
+        let root = BigRational::from_integer(units) / factor;
+        Ok(RuntimeValue::Number(if negative { -root } else { root }))
+    };
+    Some(calculate())
+}
+
+fn decimal_places(args: &[(Option<String>, Expr)], ctx: &EvalContext) -> Result<i32> {
+    let places = as_number(&eval_arg(args, "decimal-places", 0, ctx)?)?;
+    check_whole("decimal-places", &places)?;
+    let places = num_traits::ToPrimitive::to_i32(&places).ok_or_else(too_many_digits)?;
+    check_digits(u64::from(places.unsigned_abs()) * 4)?;
+    Ok(places)
 }
 
 fn collapse_spaces(s: &str) -> String {

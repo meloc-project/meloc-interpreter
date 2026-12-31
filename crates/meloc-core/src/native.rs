@@ -144,7 +144,7 @@ pub const NATIVES: &[NativeDef] = &[
         name: "root",
         kind: NativeKind::Function,
         signature: "number.root(degree: number) → number",
-        summary: "Exact nth root; error for non-exact roots.",
+        summary: "Nth root; a non-exact one must be rounded right after it, as in 2.root(2).round-to(4).",
         example: "9.root(2)",
     },
     NativeDef {
