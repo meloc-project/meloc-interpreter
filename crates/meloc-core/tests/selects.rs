@@ -195,3 +195,91 @@ fn selects_are_exposed_by_the_library() {
     let result = execute_module(&module, &BTreeMap::new()).unwrap();
     assert_eq!(result.statics["first"].to_meloc(), "player.x");
 }
+
+#[test]
+fn options_can_be_reserved_words_except_none() {
+    const WORDS: [&str; 12] = [
+        "accumulated",
+        "and",
+        "else",
+        "if",
+        "it",
+        "no",
+        "not",
+        "or",
+        "outer-it",
+        "some",
+        "then",
+        "yes",
+    ];
+    let options: String = WORDS.map(|word| format!("      - {word}\n")).concat();
+    let results: String = WORDS
+        .map(|word| format!("        {word}: \"{word}!\"\n"))
+        .concat();
+    let run = |type_expr: &str, formula: &str, a: &str| {
+        let source = format!(
+            r#"doctype: meloc@0.1.0/module
+name: t
+selects:
+  -
+    name: x
+    options:
+{options}inputs:
+  -
+    name: a
+    type: x?
+derived:
+  -
+    name: result
+    type: text
+    result-by-option:
+      property: a
+      results:
+        none: "empty"
+{results}output:
+  type: {type_expr}
+  formula: {formula}
+"#
+        );
+        let inputs = BTreeMap::from([("a".to_string(), a.to_string())]);
+        execute_module(&parse_module(&source).unwrap(), &inputs)
+            .map(|result| result.output.unwrap().to_meloc())
+    };
+    for word in WORDS {
+        let option = format!("x.{word}");
+        for (type_expr, formula, expected) in [
+            ("x?", "a".to_string(), option.clone()),
+            ("text", format!("{option}.as-text"), format!("\"{word}\"")),
+            ("text", "result".to_string(), format!("\"{word}!\"")),
+            (
+                "number",
+                format!("if not a = {option} or no then 1 else 2"),
+                "2".to_string(),
+            ),
+            (
+                "assertion",
+                format!("a = {option} and yes"),
+                "yes".to_string(),
+            ),
+            (
+                "number",
+                format!("list({option}).count-filtered(it = {option})"),
+                "1".to_string(),
+            ),
+        ] {
+            assert_eq!(
+                run(type_expr, &formula, &option).as_deref(),
+                Ok(expected.as_str()),
+                "{formula}"
+            );
+        }
+    }
+    assert_eq!(run("text", "result", "none").as_deref(), Ok("\"empty\""));
+    // without the name of the select, they keep their meaning
+    let err = run("number", "if a = no then 1 else 2", "x.no").unwrap_err();
+    assert_eq!(err.code.to_string(), "type/mismatch");
+
+    let source = "doctype: meloc@0.1.0/module\nname: t\nselects:\n  -\n    name: x\n    options:\n      - none\noutput:\n  type: number\n  formula: 1\n";
+    let err = validate_module(&parse_module(source).unwrap()).unwrap_err();
+    assert_eq!(err.code.to_string(), "name/reserved");
+}

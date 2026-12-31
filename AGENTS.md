@@ -220,7 +220,7 @@ Meloc uses safe names for field names —i.e. keys in the document’s dictionar
 - It doesn’t have consecutive hyphens
 - It starts with a letter
 - It finishes with a letter or a number
-- It is not a reserved word
+- It is not a reserved word, except in the options of a select, which only reject `none`
 - It is unique within its scope
 
 Examples: `max-value`, `tic-tac-toe-engine`, `player-name-2`.
@@ -236,6 +236,7 @@ Examples: `max-value`, `tic-tac-toe-engine`, `player-name-2`.
 - none
 - not
 - or
+- outer-it
 - some
 - then
 - yes
@@ -364,7 +365,7 @@ Justification: the type is the only thing that says whether a value may be missi
 - Immutability: instances are immutable once built; mutability is defined by where the instance is used (inputs and statics cannot be modified from outside).
 
 #### 18.4b. Selects
-- `selects` is a top-level module field. Each select has a `name` and a non-empty list of `options`, which are unique safe names.
+- `selects` is a top-level module field. Each select has a `name` and a non-empty list of `options`, which are unique safe names. They can be reserved words, such as `country.no`, except `none`.
 - Select names share their scope with the module properties and cannot match a structure name.
 - An option is read as `player.x`. The name of the select alone is not a value.
 - `.as-text`: property that returns the name of the option. A select output is printed as `player.x`.

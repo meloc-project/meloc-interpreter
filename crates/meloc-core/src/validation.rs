@@ -309,7 +309,7 @@ fn validate(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
                 select.name,
                 item_place("options", position)
             );
-            validate_safe_name(option, "select option").map_err(|err| err.within(&place))?;
+            validate_option_name(option).map_err(|err| err.within(&place))?;
             if !options.insert(option) {
                 return Err(MelocDiagnostic::new(
                     ErrorCode::NameDuplicate,
@@ -659,6 +659,37 @@ fn list_inner_type(expr: &str) -> Option<&str> {
 }
 
 pub fn validate_safe_name(name: &str, context: &str) -> Result<()> {
+    validate_name_form(name, context)?;
+    if RESERVED_WORDS.contains(&name) {
+        return Err(reserved_name(name, context, "reserved word"));
+    }
+    Ok(())
+}
+
+/// An option can be a reserved word, because it is always written after the
+/// name of its select. `none` cannot: in `result-by-option` it is the result
+/// for an empty value.
+fn validate_option_name(name: &str) -> Result<()> {
+    let context = "select option";
+    validate_name_form(name, context)?;
+    if name == "none" {
+        return Err(reserved_name(
+            name,
+            context,
+            "it already means that there is no value",
+        ));
+    }
+    Ok(())
+}
+
+fn reserved_name(name: &str, context: &str, reason: &str) -> MelocDiagnostic {
+    MelocDiagnostic::new(
+        ErrorCode::NameReserved,
+        format!("invalid {context} '{name}': {reason}"),
+    )
+}
+
+fn validate_name_form(name: &str, context: &str) -> Result<()> {
     if name.is_empty() || name.len() > 64 {
         return Err(MelocDiagnostic::new(
             ErrorCode::NameInvalid,
@@ -694,12 +725,6 @@ pub fn validate_safe_name(name: &str, context: &str) -> Result<()> {
         return Err(MelocDiagnostic::new(
             ErrorCode::NameInvalid,
             format!("invalid {context} '{name}': must end with a letter or digit"),
-        ));
-    }
-    if RESERVED_WORDS.contains(&name) {
-        return Err(MelocDiagnostic::new(
-            ErrorCode::NameReserved,
-            format!("invalid {context} '{name}': reserved word"),
         ));
     }
     Ok(())
