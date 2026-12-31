@@ -683,3 +683,48 @@ fn other_checks_of_structures_do_not_narrow() {
     let error = order("number", "pen.note.count").unwrap_err();
     assert!(error.contains("if pen.note = some then"), "{error}");
 }
+
+#[test]
+fn errors_suggest_the_condition_that_narrows_the_type() {
+    let check = |type_expr: &str, formula: &str| {
+        let source = format!(
+            "doctype: meloc@0.1.0/module\nname: t\ninputs:\n  -\n    name: title\n    type: text?\n  -\n    name: other\n    type: text?\noutput:\n  type: {type_expr}\n  formula: {formula}\n"
+        );
+        validate_module(&parse_module(&source).unwrap()).map_err(|err| err.to_string())
+    };
+    const SAME: &str = "write it as 'if title = some then ... else ...'";
+    const SWAP: &str = "write it as 'if title = some then ... else ...', swapping";
+
+    for formula in [
+        "if title = none then \"x\" else title",
+        "if none = title then \"x\" else title",
+        "if title = \"\" then \"x\" else title",
+        "if title != some then \"x\" else title",
+        "if not title = some then \"x\" else title",
+        "\"a\".add(if title = none then \"x\" else title)",
+    ] {
+        let err = check("text", formula).unwrap_err();
+        assert!(err.contains(SWAP), "{formula}: {err}");
+    }
+    for formula in [
+        "if title != none then title else \"x\"",
+        "if some = title then title else \"x\"",
+        "if not title = none then title else \"x\"",
+    ] {
+        let err = check("text", formula).unwrap_err();
+        assert!(err.contains(SAME), "{formula}: {err}");
+        assert!(!err.contains(SWAP), "{formula}: {err}");
+    }
+    // what the errors suggest is valid
+    check("text", "if title = some then title else \"x\"").unwrap();
+    // it is not suggested when it would not solve the error
+    for formula in [
+        "if title = none then \"x\" else other",
+        "if title = none then title else \"x\"",
+        "if title = none then other else title",
+        "if title = other then title else \"x\"",
+    ] {
+        let err = check("text", formula).unwrap_err();
+        assert!(!err.contains("write it as"), "{formula}: {err}");
+    }
+}

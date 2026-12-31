@@ -4,7 +4,7 @@ use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use crate::execution::check_examples;
 use crate::formula::order::{calculation_order, constructor_names, dependency_order};
 use crate::formula::parser::{MAX_LEVELS, too_deep};
-use crate::formula::types::{Type, TypeEnv, conversion_note, formula_type};
+use crate::formula::types::{Type, TypeEnv, formula_type, possibly_none_note};
 use crate::formula::{EvalContext, evaluate_formula};
 use crate::model::{Calculation, Derived, Module, ResultByOption, Structure};
 use crate::value::RuntimeValue;
@@ -48,7 +48,7 @@ pub(crate) fn check_formula_type(
             format!(
                 "{field} '{source}' is type [{actual}], but '{type_expr}' was expected{}",
                 if expected.error_code(&actual) == ErrorCode::TypePossiblyNone {
-                    conversion_note(source, env)
+                    possibly_none_note(source, &expected, env)
                 } else {
                     String::new()
                 }

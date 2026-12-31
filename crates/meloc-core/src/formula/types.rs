@@ -466,7 +466,9 @@ fn expect(expected: &Type, expr: &Expr, place: &str, env: &TypeEnv) -> Result<()
         return Ok(());
     }
     let hint = match &actual {
-        Type::Optional(inner) if expected.accepts(inner) => presence_hint(expr, env),
+        Type::Optional(inner) if expected.accepts(inner) => {
+            condition_hint(expr, expected, env).unwrap_or_else(|| presence_hint(expr, env))
+        }
         _ => String::new(),
     };
     invalid(
@@ -553,12 +555,86 @@ fn conversion_hint(expr: &Expr) -> Option<String> {
     })
 }
 
-/// The same explanation, for a formula whose whole result is the conversion.
-pub(crate) fn conversion_note(source: &str, env: &TypeEnv) -> String {
-    parse_formula(source)
-        .ok()
-        .filter(|expr| checkable(expr, env).is_none())
-        .and_then(|expr| conversion_reason(&expr))
+/// Suggests `= some` when the condition of an `if` is another check, such as
+/// `name = none`, and writing it that way gives the `expected` type.
+fn condition_hint(expr: &Expr, expected: &Type, env: &TypeEnv) -> Option<String> {
+    let Expr::If {
+        cond,
+        then_branch,
+        else_branch,
+    } = expr
+    else {
+        return None;
+    };
+    let (property, holds_a_value) = other_presence_check(cond)?;
+    let (name, Type::Optional(inner)) = checkable(property, env)? else {
+        return None;
+    };
+    let (with_value, without_value) = if holds_a_value {
+        (then_branch, else_branch)
+    } else {
+        (else_branch, then_branch)
+    };
+    let infer_with = |branch: &Expr, known: Type| {
+        let mut env = env.clone();
+        env.checked.insert(name.clone(), known);
+        infer(branch, &env).ok()
+    };
+    let fixed = infer_with(with_value, *inner)?.unify(infer_with(without_value, Type::None)?)?;
+    if !expected.accepts(&fixed) {
+        return None;
+    }
+    let swap = if holds_a_value {
+        ""
+    } else {
+        ", swapping what follows 'then' and 'else'"
+    };
+    Some(format!(
+        "; write it as 'if {name} = some then ... else ...'{swap}"
+    ))
+}
+
+/// The property checked by a condition equivalent to `property = some` or to
+/// `property = none`, and whether it holds a value when the condition is `yes`.
+fn other_presence_check(cond: &Expr) -> Option<(&Expr, bool)> {
+    let (op, left, right) = match cond {
+        Expr::Not(cond) => {
+            let (property, holds_a_value) = other_presence_check(cond)?;
+            return Some((property, !holds_a_value));
+        }
+        Expr::Binary { op, left, right } => (op, &**left, &**right),
+        _ => return None,
+    };
+    let is_equal = match op {
+        BinOp::Equals => true,
+        BinOp::NotEquals => false,
+        _ => return None,
+    };
+    let is_some = |expr: &Expr| match expr {
+        Expr::Literal(RuntimeValue::Some) => Some(true),
+        Expr::Literal(RuntimeValue::None) => Some(false),
+        Expr::Literal(RuntimeValue::Text(text)) if text.is_empty() => Some(false),
+        _ => None,
+    };
+    let (property, is_some) = match (is_some(left), is_some(right)) {
+        (None, Some(is_some)) => (left, is_some),
+        (Some(is_some), None) => (right, is_some),
+        _ => return None,
+    };
+    Some((property, is_some == is_equal))
+}
+
+/// Explains why the whole result of a formula may be `none`, if it is known.
+pub(crate) fn possibly_none_note(source: &str, expected: &Type, env: &TypeEnv) -> String {
+    let Ok(expr) = parse_formula(source) else {
+        return String::new();
+    };
+    let conversion = || match checkable(&expr, env) {
+        Some(_) => None,
+        None => conversion_reason(&expr),
+    };
+    condition_hint(&expr, expected, env)
+        .or_else(conversion)
         .unwrap_or_default()
 }
 
