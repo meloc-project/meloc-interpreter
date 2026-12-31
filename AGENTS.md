@@ -251,7 +251,7 @@ The field `name` gives a name to the module. It is mandatory and admits a **safe
 
 ### 11. Module Display Name
 
-The field `display-name` indicates the name of the module in a natural format. It is optional and admits a **free text**.
+The field `display-name` indicates the name of the module in a natural format. It is optional and admits a **free text**. Every input, static property, derived property, and property of a structure can have it too. In a select, `display-names` has one for each option. Formulas cannot read the display names of properties and options, and they never affect the result.
 
 ### 12. Module Version
 
@@ -366,6 +366,7 @@ Justification: the type is the only thing that says whether a value may be missi
 
 #### 18.4b. Selects
 - `selects` is a top-level module field. Each select has a `name` and a non-empty list of `options`, which are unique safe names. They can be reserved words, such as `country.no`, except `none`.
+- `display-names` is optional: a dictionary with the natural name of every option, in any order.
 - Select names share their scope with the module properties and cannot match a structure name.
 - An option is read as `player.x`. The name of the select alone is not a value.
 - `.as-text`: property that returns the name of the option. A select output is printed as `player.x`.

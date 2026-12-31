@@ -6,6 +6,8 @@ use crate::rules::Rules;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Input {
     pub name: String,
+    /// Natural name of the property.
+    pub display_name: Option<String>,
     /// What the element is for, in the words of its author.
     pub intention: Option<String>,
     /// Raw type expression as written in the document.
@@ -35,6 +37,8 @@ impl StaticAccess {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Static {
     pub name: String,
+    /// Natural name of the property.
+    pub display_name: Option<String>,
     /// What the element is for, in the words of its author.
     pub intention: Option<String>,
     /// Raw type expression as written in the document.
@@ -61,6 +65,8 @@ pub struct Output {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureProperty {
     pub name: String,
+    /// Natural name of the property.
+    pub display_name: Option<String>,
     /// What the element is for, in the words of its author.
     pub intention: Option<String>,
     /// Raw type expression as written in the document.
@@ -72,6 +78,8 @@ pub struct StructureProperty {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Derived {
     pub name: String,
+    /// Natural name of the property.
+    pub display_name: Option<String>,
     /// What the element is for, in the words of its author.
     pub intention: Option<String>,
     /// Raw type expression as written in the document.
@@ -118,6 +126,8 @@ pub struct Select {
     /// What the element is for, in the words of its author.
     pub intention: Option<String>,
     pub options: Vec<String>,
+    /// Natural name of each option, if they have one.
+    pub display_names: Option<Vec<(String, String)>>,
 }
 
 /// A user-defined structure declared in the module's `structures` field.

@@ -122,15 +122,16 @@ fn required_text(pairs: &[(String, Value)], key: &str) -> Result<String> {
         .and_then(|v| as_text(v, key))
 }
 
-fn parse_intention(value: &Value) -> Result<Option<String>> {
-    let intention = as_text(value, "intention")?;
-    if intention.trim().is_empty() {
+/// Reads an optional text that describes an element, such as its intention.
+fn parse_description(value: &Value, field: &str) -> Result<Option<String>> {
+    let text = as_text(value, field)?;
+    if text.trim().is_empty() {
         return Err(invalid(
             ErrorCode::FieldEmpty,
-            "field 'intention' must not be empty",
+            format!("field '{field}' must not be empty"),
         ));
     }
-    Ok(Some(intention))
+    Ok(Some(text))
 }
 
 fn parse_access(value: &Value) -> Result<StaticAccess> {
@@ -159,6 +160,7 @@ fn parse_input(pairs: &[(String, Value)]) -> Result<Input> {
     let mut rules = Vec::new();
     let mut name = None;
     let mut type_expr = None;
+    let mut display_name = None;
     let mut intention = None;
 
     for (key, value) in pairs {
@@ -173,7 +175,8 @@ fn parse_input(pairs: &[(String, Value)]) -> Result<Input> {
                      use a formula such as 'if input = some then input else ...'",
                 ));
             }
-            "intention" => intention = parse_intention(value)?,
+            "display-name" => display_name = parse_description(value, "display-name")?,
+            "intention" => intention = parse_description(value, "intention")?,
             other => return Err(unknown(other)),
         }
     }
@@ -183,6 +186,7 @@ fn parse_input(pairs: &[(String, Value)]) -> Result<Input> {
     Ok(Input {
         intention,
         name,
+        display_name,
         rules: Rules::parse(&type_expr, &rules)?,
         type_expr,
     })
@@ -194,6 +198,7 @@ fn parse_static(pairs: &[(String, Value)]) -> Result<Static> {
     let mut type_expr = None;
     let mut access = StaticAccess::Private;
     let mut value_str = None;
+    let mut display_name = None;
     let mut intention = None;
 
     for (key, value) in pairs {
@@ -203,7 +208,8 @@ fn parse_static(pairs: &[(String, Value)]) -> Result<Static> {
             "rules" => rules = parse_texts(value, "rules")?,
             "access" => access = parse_access(value)?,
             "value" => value_str = Some(as_text(value, "value")?),
-            "intention" => intention = parse_intention(value)?,
+            "display-name" => display_name = parse_description(value, "display-name")?,
+            "intention" => intention = parse_description(value, "intention")?,
             other => return Err(unknown(other)),
         }
     }
@@ -213,6 +219,7 @@ fn parse_static(pairs: &[(String, Value)]) -> Result<Static> {
     Ok(Static {
         intention,
         name,
+        display_name,
         rules: Rules::parse(&type_expr, &rules)?,
         type_expr,
         access,
@@ -231,7 +238,7 @@ fn parse_output(pairs: &[(String, Value)]) -> Result<Output> {
             "type" => type_expr = Some(as_text(value, "type")?),
             "rules" => rules = parse_texts(value, "rules")?,
             "formula" => formula = Some(as_text(value, "formula")?),
-            "intention" => intention = parse_intention(value)?,
+            "intention" => intention = parse_description(value, "intention")?,
             other => return Err(unknown(other)),
         }
     }
@@ -249,6 +256,7 @@ fn parse_structure_property(pairs: &[(String, Value)]) -> Result<StructureProper
     let mut rules = Vec::new();
     let mut name = None;
     let mut type_expr = None;
+    let mut display_name = None;
     let mut intention = None;
 
     for (key, value) in pairs {
@@ -256,7 +264,8 @@ fn parse_structure_property(pairs: &[(String, Value)]) -> Result<StructureProper
             "name" => name = Some(as_text(value, "name")?),
             "type" => type_expr = Some(as_text(value, "type")?),
             "rules" => rules = parse_texts(value, "rules")?,
-            "intention" => intention = parse_intention(value)?,
+            "display-name" => display_name = parse_description(value, "display-name")?,
+            "intention" => intention = parse_description(value, "intention")?,
             other => {
                 return Err(unknown(other));
             }
@@ -268,6 +277,7 @@ fn parse_structure_property(pairs: &[(String, Value)]) -> Result<StructureProper
     Ok(StructureProperty {
         intention,
         name,
+        display_name,
         rules: Rules::parse(&type_expr, &rules)?,
         type_expr,
     })
@@ -289,7 +299,7 @@ fn parse_structure(pairs: &[(String, Value)]) -> Result<Structure> {
                     parse_structure_property,
                 )?);
             }
-            "intention" => intention = parse_intention(value)?,
+            "intention" => intention = parse_description(value, "intention")?,
             other => return Err(unknown(other)),
         }
     }
@@ -304,6 +314,7 @@ fn parse_structure(pairs: &[(String, Value)]) -> Result<Structure> {
 fn parse_select(pairs: &[(String, Value)]) -> Result<Select> {
     let mut name = None;
     let mut options = None;
+    let mut display_names = None;
     let mut intention = None;
 
     for (key, value) in pairs {
@@ -318,7 +329,19 @@ fn parse_select(pairs: &[(String, Value)]) -> Result<Select> {
                         .collect::<Result<_>>()?,
                 );
             }
-            "intention" => intention = parse_intention(value)?,
+            "display-names" => {
+                let names = parse_texts(value, "display-names")?;
+                for (option, name) in &names {
+                    if name.trim().is_empty() {
+                        return Err(invalid(
+                            ErrorCode::FieldEmpty,
+                            format!("the display name of '{option}' must not be empty"),
+                        ));
+                    }
+                }
+                display_names = Some(names);
+            }
+            "intention" => intention = parse_description(value, "intention")?,
             other => return Err(unknown(other)),
         }
     }
@@ -327,6 +350,7 @@ fn parse_select(pairs: &[(String, Value)]) -> Result<Select> {
         intention,
         name: name.ok_or_else(|| missing("name"))?,
         options: options.ok_or_else(|| missing("options"))?,
+        display_names,
     })
 }
 
@@ -337,6 +361,7 @@ fn parse_derived(pairs: &[(String, Value)]) -> Result<Derived> {
     let mut access = StaticAccess::Private;
     let mut formula = None;
     let mut table = None;
+    let mut display_name = None;
     let mut intention = None;
 
     for (key, value) in pairs {
@@ -350,7 +375,8 @@ fn parse_derived(pairs: &[(String, Value)]) -> Result<Derived> {
                 let pairs = as_pairs(value, "result-by-option")?;
                 table = Some(parse_result_by_option(pairs)?);
             }
-            "intention" => intention = parse_intention(value)?,
+            "display-name" => display_name = parse_description(value, "display-name")?,
+            "intention" => intention = parse_description(value, "intention")?,
             other => return Err(unknown(other)),
         }
     }
@@ -376,6 +402,7 @@ fn parse_derived(pairs: &[(String, Value)]) -> Result<Derived> {
     Ok(Derived {
         intention,
         name,
+        display_name,
         rules: Rules::parse(&type_expr, &rules)?,
         type_expr,
         access,
@@ -409,7 +436,7 @@ fn parse_example(pairs: &[(String, Value)]) -> Result<Example> {
 
     for (key, value) in pairs {
         match key.as_str() {
-            "intention" => intention = parse_intention(value)?,
+            "intention" => intention = parse_description(value, "intention")?,
             "inputs" => inputs = parse_texts(value, "inputs")?,
             "derived" => derived = parse_texts(value, "derived")?,
             "output" => output = Some(as_text(value, "output")?),
@@ -485,8 +512,8 @@ fn read_module(source: &str) -> Result<Module> {
     for (key, value) in pairs {
         match key.as_str() {
             "doctype" | "name" => {}
-            "display-name" => display_name = Some(as_text(value, "display-name")?),
-            "intention" => intention = parse_intention(value)?,
+            "display-name" => display_name = parse_description(value, "display-name")?,
+            "intention" => intention = parse_description(value, "intention")?,
             "version" => version = Some(as_text(value, "version")?),
             "static" => statics = parse_items(value, "static", "static", parse_static)?,
             "inputs" => inputs = parse_items(value, "inputs", "input", parse_input)?,

@@ -120,6 +120,38 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
     Ok(Arc::unwrap_or_clone(ctx.statics))
 }
 
+/// Checks that the display names of a select are those of all its options.
+fn check_display_names(select: &crate::model::Select) -> Result<()> {
+    let Some(names) = &select.display_names else {
+        return Ok(());
+    };
+    if let Some((option, _)) = names.iter().find(|(o, _)| !select.options.contains(o)) {
+        return Err(MelocDiagnostic::new(
+            ErrorCode::TypeUnknownOption,
+            format!(
+                "'display-names' has '{option}', which is not an option; available options: {}",
+                select.options.join(", ")
+            ),
+        ));
+    }
+    let missing: Vec<&str> = select
+        .options
+        .iter()
+        .filter(|option| !names.iter().any(|(name, _)| name == *option))
+        .map(String::as_str)
+        .collect();
+    if !missing.is_empty() {
+        return Err(MelocDiagnostic::new(
+            ErrorCode::TypeMissingOption,
+            format!(
+                "'display-names' needs one for each option; missing: {}",
+                missing.join(", ")
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// Checks that a table has exactly one result for each option of its select,
 /// and one for `none` when the property is optional.
 fn check_result_by_option(table: &ResultByOption, env: &TypeEnv) -> Result<()> {
@@ -233,14 +265,6 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
 fn validate(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
     validate_doctype(&module.doctype)?;
     validate_safe_name(&module.name, "module name")?;
-    if let Some(display_name) = &module.display_name
-        && display_name.trim().is_empty()
-    {
-        return Err(MelocDiagnostic::new(
-            ErrorCode::FieldEmpty,
-            "display-name must not be empty",
-        ));
-    }
     if let Some(version) = &module.version
         && !is_semver(version)
     {
@@ -318,6 +342,8 @@ fn validate(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
                 .within(&place));
             }
         }
+        check_display_names(select)
+            .map_err(|err| err.within(&format!("select '{}'", select.name)))?;
     }
 
     for (position, property) in module.statics.iter().enumerate() {
