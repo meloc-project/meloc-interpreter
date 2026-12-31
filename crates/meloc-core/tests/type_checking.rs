@@ -397,8 +397,19 @@ fn invalid_interpolations_are_rejected_during_validation() {
     }
     assert_eq!(
         error("text", r#""{name}""#),
-        "error[type/possibly-none]: output: 'as-text' is not available on [text?], which may be none; \
+        "error[type/possibly-none]: output: '{name}' cannot be inserted into a text: it is a [text?], which may be none; \
          check it first with 'if name = some then ... else ...'"
+    );
+    assert_eq!(
+        error("text", r#""{title.trimmed}""#),
+        "error[type/possibly-none]: output: '{title.trimmed}' cannot be inserted into a text: \
+         it is a [text?], which may be none because 'trimmed' returns none when the text only \
+         has spaces; declare the result of 'trimmed' as a derived property and check it first \
+         with 'if ... = some'"
+    );
+    assert!(
+        error("text", r#""{title.replace(\"T\")}""#)
+            .contains("because 'replace' returns none when it leaves an empty text; declare")
     );
 }
 

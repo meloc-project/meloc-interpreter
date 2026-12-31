@@ -16,8 +16,8 @@ pub use formula::{
     EvalContext, Evaluation, check_formula, evaluate_formula, evaluate_formula_with_explain,
 };
 pub use model::{
-    Calculation, Derived, Example, Input, Module, Output, ResultByOption, Select, Static,
-    StaticAccess, Structure, StructureProperty,
+    Calculation, Derived, Input, Module, Output, ResultByOption, Select, Static, StaticAccess,
+    Structure, StructureProperty, Test,
 };
 pub use native::{NATIVES, NativeDef, NativeKind, render_native_help};
 pub use reader::{parse_module, parse_module_bytes};

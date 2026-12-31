@@ -5,7 +5,7 @@ use crate::formula::evaluator::values_equal;
 use crate::formula::native::check_writable;
 use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
-use crate::model::{Calculation, Example, Module, StaticAccess, Structure};
+use crate::model::{Calculation, Module, StaticAccess, Structure, Test};
 use crate::validation::{
     check_formula_type, deriveds_in_order, item_place, validate_module_with_statics,
 };
@@ -45,24 +45,21 @@ fn execute(module: &Module, provided: &BTreeMap<String, String>) -> Result<Execu
     Ok(result)
 }
 
-/// Checks that the module meets its examples (spec §4.12).
-pub(crate) fn check_examples(
-    module: &Module,
-    statics: &BTreeMap<String, RuntimeValue>,
-) -> Result<()> {
-    for (position, example) in module.examples.iter().enumerate() {
-        check_example(module, statics, example)
-            .map_err(|err| err.within(&item_place("examples", position)))?;
+/// Checks that the module passes its tests (spec §4.12).
+pub(crate) fn check_tests(module: &Module, statics: &BTreeMap<String, RuntimeValue>) -> Result<()> {
+    for (position, test) in module.tests.iter().enumerate() {
+        check_test(module, statics, test)
+            .map_err(|err| err.within(&item_place("tests", position)))?;
     }
     Ok(())
 }
 
-fn check_example(
+fn check_test(
     module: &Module,
     statics: &BTreeMap<String, RuntimeValue>,
-    example: &Example,
+    test: &Test,
 ) -> Result<()> {
-    let provided = example.inputs.iter().cloned().collect();
+    let provided = test.inputs.iter().cloned().collect();
     let result = calculate(module, statics.clone(), &provided)?;
     let structures = structures_by_name(module);
     let (env, ctx) = statics_scope(module, statics, &structures);
@@ -73,14 +70,14 @@ fn check_example(
         if values_equal(&expected, actual) {
             return Ok(());
         }
-        let intention = match &example.intention {
+        let intention = match &test.intention {
             Some(intention) => format!(" ({intention})"),
             None => String::new(),
         };
         Err(MelocDiagnostic::new(
-            ErrorCode::ExampleNotMet,
+            ErrorCode::TestNotPassed,
             format!(
-                "it should be {}, but it is {}{intention}",
+                "{} was expected, but the result is {}{intention}",
                 expected.to_meloc(),
                 actual.to_meloc()
             ),
@@ -88,8 +85,8 @@ fn check_example(
         .within(place))
     };
 
-    for (name, expected) in &example.derived {
-        let place = format!("derived '{name}'");
+    for (name, expected) in &test.expected_derived {
+        let place = format!("expected-derived '{name}'");
         let Some(derived) = module.derived.iter().find(|d| d.name == *name) else {
             return Err(MelocDiagnostic::new(
                 ErrorCode::TypeUnknownProperty,
@@ -99,14 +96,14 @@ fn check_example(
         };
         check(&place, &derived.type_expr, expected, &result.deriveds[name])?;
     }
-    if let Some(expected) = &example.output {
+    if let Some(expected) = &test.expected_output {
         let (Some(output), Some(actual)) = (&module.output, &result.output) else {
             return Err(
                 MelocDiagnostic::new(ErrorCode::FieldUnknown, "the module has no output")
-                    .within("output"),
+                    .within("expected-output"),
             );
         };
-        check("output", &output.type_expr, expected, actual)?;
+        check("expected-output", &output.type_expr, expected, actual)?;
     }
     Ok(())
 }
@@ -121,7 +118,7 @@ fn structures_by_name(module: &Module) -> BTreeMap<String, Structure> {
 }
 
 /// What can be used in the values written outside the formulas of the module:
-/// those of the provided inputs and those of the examples.
+/// those of the provided inputs and those of the tests.
 fn statics_scope<'a>(
     module: &Module,
     statics: &BTreeMap<String, RuntimeValue>,

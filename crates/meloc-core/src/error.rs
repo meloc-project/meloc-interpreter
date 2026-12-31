@@ -115,7 +115,7 @@ error_codes! {
     ValuePositionNotFound = "value/position-not-found",
     ValueNoExactRoot = "value/no-exact-root",
     ValueLimitExceeded = "value/limit-exceeded",
-    ExampleNotMet = "example/not-met",
+    TestNotPassed = "test/not-passed",
 }
 
 impl fmt::Display for ErrorCode {

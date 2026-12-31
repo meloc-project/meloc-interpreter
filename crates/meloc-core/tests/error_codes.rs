@@ -715,15 +715,15 @@ output:
         &[],
     ),
     (
-        "example/not-met",
+        "test/not-passed",
         r#"doctype: meloc@0.1.0/module
 name: t
 output:
   type: number
   formula: 1.add(1)
-examples:
+tests:
   -
-    output: 3
+    expected-output: 3
 "#,
         &[],
     ),

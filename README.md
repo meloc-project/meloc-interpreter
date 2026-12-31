@@ -1,6 +1,6 @@
 # meloc-interpreter
 
-Rust interpreter for Meloc modules. It supports version 0.1.0 of the specification. MVP scope: immutable `static`, `inputs`, `derived`, `output`, `selects`, `structures`, `rules`, `intention`, `examples`, formula evaluation, type checking, and deterministic values (`assertion`, `number`, `text`, `list`, `none/some`). `data`, operations, actions, mutation, REPL/eval/batch, `info/check/fmt`, `--explain`, and external publishing are left to separate branches or future work.
+Rust interpreter for Meloc modules. It supports version 0.1.0 of the specification. MVP scope: immutable `static`, `inputs`, `derived`, `output`, `selects`, `structures`, `rules`, `intention`, `tests`, formula evaluation, type checking, and deterministic values (`assertion`, `number`, `text`, `list`, `none/some`). `data`, operations, actions, mutation, REPL/eval/batch, `info/check/fmt`, `--explain`, and external publishing are left to separate branches or future work.
 
 ## Build
 
@@ -37,15 +37,15 @@ meloc hello.meloc
 meloc hello.meloc --input person=\"Ada\"
 ```
 
-A module can include examples, which are checked before every execution. If one of them is not met, the module is not executed:
+A module can include tests, which are run before every execution. If one of them does not pass, the module is not executed:
 
 ```meloc
-examples:
+tests:
     -
         intention: A person is greeted by name.
         inputs:
             person: "Ada"
-        output: "Hello, Ada!"
+        expected-output: "Hello, Ada!"
 ```
 
 ## Web browsers
@@ -58,8 +58,7 @@ cargo build --release --target wasm32-unknown-unknown -p meloc-web
 
 The page reserves memory for a request with `reserve`, executes it with `run`, and frees the answer with `release`. The request and the answer are described in [`lib.rs`](crates/meloc-web/src/lib.rs).
 
-## Tests
-
+## Tests of the interpreter
 
 ```bash
 cargo test

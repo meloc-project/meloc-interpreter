@@ -1,7 +1,7 @@
 //! Validation for Meloc modules (MVP scope).
 
 use crate::error::{ErrorCode, MelocDiagnostic, Result};
-use crate::execution::check_examples;
+use crate::execution::check_tests;
 use crate::formula::order::{calculation_order, constructor_names, dependency_order};
 use crate::formula::parser::{MAX_LEVELS, too_deep};
 use crate::formula::types::{Type, TypeEnv, formula_type, possibly_none_note};
@@ -256,7 +256,7 @@ pub fn validate_module(module: &Module) -> Result<()> {
 pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
     validate(module)
         .and_then(|statics| {
-            check_examples(module, &statics)?;
+            check_tests(module, &statics)?;
             Ok(statics)
         })
         .map_err(MelocDiagnostic::in_module)

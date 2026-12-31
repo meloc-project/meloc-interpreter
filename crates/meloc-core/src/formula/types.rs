@@ -314,7 +314,8 @@ fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
         Expr::Literal(RuntimeValue::Text(text)) if text.is_empty() => Ok(Type::None),
         Expr::InterpolatedText(parts) => {
             for part in parts {
-                expect(&Type::Text, part, "interpolation", env)?;
+                expect(&Type::Text, part, "interpolation", env)
+                    .map_err(|err| interpolation_error(part, env).unwrap_or(err))?;
             }
             Ok(Type::Text)
         }
@@ -524,30 +525,58 @@ fn presence_check(cond: &Expr) -> Option<&Expr> {
     }
 }
 
-/// Explains where the `none` comes from when a text is converted.
-fn conversion_reason(expr: &Expr) -> Option<String> {
-    let Expr::PropertyAccess { name, .. } = expr else {
+/// The error of an interpolated value that may be `none`. Its author did not
+/// write the `as-text` that the interpolation adds, so it is not mentioned.
+fn interpolation_error(part: &Expr, env: &TypeEnv) -> Option<MelocDiagnostic> {
+    let Expr::PropertyAccess { base, .. } = part else {
         return None;
     };
-    let expected = match name.as_str() {
-        "as-number" => "a number",
-        "as-assertion" => "'yes' or 'no'",
+    let base_type = infer(base, env).ok()?;
+    if !matches!(base_type, Type::Optional(_)) {
+        return None;
+    }
+    let what = match full_name(base) {
+        Some(name) => format!("'{{{name}}}'"),
+        None => "a value between braces".to_string(),
+    };
+    Some(MelocDiagnostic::new(
+        ErrorCode::TypePossiblyNone,
+        format!(
+            "{what} cannot be inserted into a text: it is a [{base_type}], which may be none{}",
+            presence_hint(base, env)
+        ),
+    ))
+}
+
+/// Explains where the `none` comes from when a text is converted or shortened.
+fn conversion_reason(expr: &Expr) -> Option<String> {
+    let (Expr::PropertyAccess { name, .. } | Expr::MethodCall { name, .. }) = expr else {
+        return None;
+    };
+    let when = match name.as_str() {
+        "as-number" => "the text is not a number",
+        "as-assertion" => "the text is not 'yes' or 'no'",
+        "trimmed" => "the text only has spaces",
+        "replace" => "it leaves an empty text",
         _ => return None,
     };
-    Some(format!(
-        " because '{name}' returns none when the text is not {expected}"
-    ))
+    Some(format!(" because '{name}' returns none when {when}"))
 }
 
 fn conversion_hint(expr: &Expr) -> Option<String> {
     let reason = conversion_reason(expr)?;
-    let Expr::PropertyAccess { base, name } = expr else {
+    let (Expr::PropertyAccess { base, name } | Expr::MethodCall { base, name, .. }) = expr else {
         return None;
+    };
+    // the arguments of a function are not repeated
+    let call = match expr {
+        Expr::MethodCall { .. } => format!("{name}(...)"),
+        _ => name.clone(),
     };
     Some(match full_name(base) {
         // a derived property cannot use `it`
         Some(base) if base == "it" || base.starts_with("it.") => format!(
-            "{reason}; convert all the items first and remove the empty ones, with 'transform({base}.{name}).filter(it = some)'"
+            "{reason}; convert all the items first and remove the empty ones, with 'transform({base}.{call}).filter(it = some)'"
         ),
         _ => format!(
             "{reason}; declare the result of '{name}' as a derived property and check it first with 'if ... = some'"

@@ -2,8 +2,8 @@
 
 use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use crate::model::{
-    Calculation, Derived, Example, Input, Module, Output, ResultByOption, Select, Static,
-    StaticAccess, Structure, StructureProperty,
+    Calculation, Derived, Input, Module, Output, ResultByOption, Select, Static, StaticAccess,
+    Structure, StructureProperty, Test,
 };
 use crate::rules::Rules;
 use crate::validation::{item_place, validate_safe_name};
@@ -428,33 +428,33 @@ fn parse_result_by_option(pairs: &[(String, Value)]) -> Result<ResultByOption> {
     })
 }
 
-fn parse_example(pairs: &[(String, Value)]) -> Result<Example> {
+fn parse_test(pairs: &[(String, Value)]) -> Result<Test> {
     let mut intention = None;
     let mut inputs = Vec::new();
-    let mut derived = Vec::new();
-    let mut output = None;
+    let mut expected_derived = Vec::new();
+    let mut expected_output = None;
 
     for (key, value) in pairs {
         match key.as_str() {
             "intention" => intention = parse_description(value, "intention")?,
             "inputs" => inputs = parse_texts(value, "inputs")?,
-            "derived" => derived = parse_texts(value, "derived")?,
-            "output" => output = Some(as_text(value, "output")?),
+            "expected-derived" => expected_derived = parse_texts(value, "expected-derived")?,
+            "expected-output" => expected_output = Some(as_text(value, "expected-output")?),
             other => return Err(unknown(other)),
         }
     }
 
-    if derived.is_empty() && output.is_none() {
+    if expected_derived.is_empty() && expected_output.is_none() {
         return Err(invalid(
             ErrorCode::FieldMissing,
-            "an example needs 'output', 'derived', or both",
+            "a test needs 'expected-output', 'expected-derived', or both",
         ));
     }
-    Ok(Example {
+    Ok(Test {
         intention,
         inputs,
-        derived,
-        output,
+        expected_derived,
+        expected_output,
     })
 }
 
@@ -507,7 +507,7 @@ fn read_module(source: &str) -> Result<Module> {
     let mut selects = Vec::new();
     let mut structures = Vec::new();
     let mut derived = Vec::new();
-    let mut examples = Vec::new();
+    let mut tests = Vec::new();
 
     for (key, value) in pairs {
         match key.as_str() {
@@ -526,7 +526,7 @@ fn read_module(source: &str) -> Result<Module> {
                 structures = parse_items(value, "structures", "structure", parse_structure)?
             }
             "derived" => derived = parse_items(value, "derived", "derived", parse_derived)?,
-            "examples" => examples = parse_items(value, "examples", "example", parse_example)?,
+            "tests" => tests = parse_items(value, "tests", "test", parse_test)?,
             other => {
                 return Err(unknown(other));
             }
@@ -545,6 +545,6 @@ fn read_module(source: &str) -> Result<Module> {
         selects,
         structures,
         derived,
-        examples,
+        tests,
     })
 }

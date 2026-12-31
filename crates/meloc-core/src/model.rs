@@ -139,14 +139,14 @@ pub struct Structure {
     pub properties: Vec<StructureProperty>,
 }
 
-/// A case that the module must meet: some inputs and the values that must be
+/// A test that the module must pass: some inputs and the values that must be
 /// calculated from them, by name and as raw formula expressions.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Example {
+pub struct Test {
     pub intention: Option<String>,
     pub inputs: Vec<(String, String)>,
-    pub derived: Vec<(String, String)>,
-    pub output: Option<String>,
+    pub expected_derived: Vec<(String, String)>,
+    pub expected_output: Option<String>,
 }
 
 /// Minimal internal representation of a Meloc module.
@@ -166,7 +166,7 @@ pub struct Module {
     pub selects: Vec<Select>,
     pub structures: Vec<Structure>,
     pub derived: Vec<Derived>,
-    pub examples: Vec<Example>,
+    pub tests: Vec<Test>,
 }
 
 impl Module {

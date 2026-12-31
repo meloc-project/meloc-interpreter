@@ -319,18 +319,18 @@ Derived properties are calculated after `static` and `inputs` and before `output
 
 > **MVP note:** `derived` is implemented in the interpreter for spec 0.1.0.
 
-### 17b. Intentions and Examples
+### 17b. Intentions and Tests
 
 The field `intention` says what an element is for, in free text. It is optional in the module and in all its elements, and it never affects the result.
 
-The field `examples` is a list of cases that the module must meet. Each one includes these subfields:
+The field `tests` is a list of cases that the module must pass. Each one includes these subfields:
 
-- `intention`: optional. What the example shows.
+- `intention`: optional. What the test checks.
 - `inputs`: optional. The values of the inputs, by name.
-- `derived`: the expected values of some derived properties, by name.
-- `output`: the expected value of the output. At least `derived` or `output` is mandatory.
+- `expected-derived`: the expected values of some derived properties, by name.
+- `expected-output`: the expected value of the output. At least `expected-derived` or `expected-output` is mandatory.
 
-A module that does not meet its examples is invalid.
+A module that does not pass its tests is invalid.
 
 ### 18. Interpreter Design Decisions (MVP 0.1.0)
 
@@ -417,10 +417,10 @@ The spec sets the minimum limits that every interpreter must accept (section 6.9
 
 The limits of values apply to the results of native properties, functions, and interpolation (`within_limits` in `formula/native.rs`). Without them, a few steps of `accumulate` that double a value would exhaust the memory.
 
-#### 18.9c. Examples
-- They are the last step of the validation (`check_examples` in `execution.rs`), so `validate_module` also checks them.
-- Each example calculates the whole module with `calculate`, which includes the private properties.
-- The first one that is not met is reported, in the order of the document.
+#### 18.9c. Tests of the module
+- They are the last step of the validation (`check_tests` in `execution.rs`), so `validate_module` also checks them.
+- Each test calculates the whole module with `calculate`, which includes the private properties.
+- The first one that does not pass is reported, in the order of the document.
 
 #### 18.10. Open decisions (pending confirmation)
 - **Canonical `Structure` output form**: currently `name(prop: value, ...)`. Is this the definitive form? Suggestion: yes, it is consistent with constructor syntax.
