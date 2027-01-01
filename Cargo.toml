@@ -6,7 +6,7 @@ members = ["crates/meloc-core", "crates/meloc-cli", "crates/meloc-web"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-license = "Apache-2.0"
+license = "MIT"
 authors = ["Meloc Project"]
 
 [workspace.dependencies]
