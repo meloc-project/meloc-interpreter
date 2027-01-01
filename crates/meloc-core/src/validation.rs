@@ -1,14 +1,17 @@
 //! Validation for Meloc modules (MVP scope).
 
 use crate::error::{ErrorCode, MelocDiagnostic, Result};
-use crate::execution::check_tests;
-use crate::formula::order::{calculation_order, constructor_names, dependency_order};
+use crate::execution::{check_tests, structures_by_name};
+use crate::formula::order::{
+    calculation_order, constructor_names, dependency_order, property_names,
+};
 use crate::formula::parser::{MAX_LEVELS, too_deep};
 use crate::formula::types::{Type, TypeEnv, formula_type, possibly_none_note};
 use crate::formula::{EvalContext, evaluate_formula};
-use crate::model::{Calculation, Derived, Module, ResultByOption, Structure};
+use crate::model::{Calculation, Derived, Module, ResultByOption, Select, Static};
+use crate::rules::Rules;
 use crate::value::RuntimeValue;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// The version of the Meloc specification that this interpreter supports.
@@ -60,16 +63,9 @@ pub(crate) fn check_formula_type(
     Ok(())
 }
 
-pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
-    let structures: BTreeMap<String, Structure> = module
-        .structures
-        .iter()
-        .cloned()
-        .map(|s| (s.name.clone(), s))
-        .collect();
-    let mut env = TypeEnv::new(&structures, &module.selects);
-    let mut ctx =
-        EvalContext::new(BTreeMap::new(), structures.clone()).with_selects(&module.selects);
+/// The static properties in the order in which they must be calculated, with
+/// the formulas and names that each one uses.
+fn statics_in_order(module: &Module) -> Result<Vec<(&Static, Vec<&str>)>> {
     let formulas: Vec<_> = module
         .statics
         .iter()
@@ -82,46 +78,72 @@ pub fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>
                 .filter(|s| built.contains(&s.name))
                 .flat_map(|s| &s.properties)
                 .flat_map(|property| property.rules.static_names());
-            let uses = std::iter::once(p.value.as_str())
+            let uses: Vec<&str> = std::iter::once(p.value.as_str())
                 .chain(p.rules.static_names())
                 .chain(limits)
                 .collect();
             (p.name.as_str(), uses)
         })
         .collect();
-    for position in calculation_order("static", &formulas)? {
-        let property = &module.statics[position];
-        check_formula_type(
-            &format!("static '{}'", property.name),
-            "value",
-            &property.value,
-            &property.type_expr,
-            &env,
-        )?;
-        env.declare(&property.name, &property.type_expr);
-        let value = evaluate_formula(&property.value, &ctx)
-            .map_err(|err| err.within(&format!("static '{}'", property.name)))?;
-        if !value_matches_type(&value, &property.type_expr) {
-            let actual = runtime_type_name(&value);
-            return Err(MelocDiagnostic::new(
-                ErrorCode::TypeMismatch,
-                format!(
-                    "value '{}' is type [{actual}], but '{}' was expected",
-                    property.value, property.type_expr
-                ),
-            )
-            .within(&format!("static '{}'", property.name)));
+    let order = calculation_order("static", &formulas)?;
+    Ok(order
+        .into_iter()
+        .map(|p| (&module.statics[p], formulas[p].1.clone()))
+        .collect())
+}
+
+/// Calculates the static properties. One that uses another with an error is
+/// skipped, because its own error would only be a consequence.
+fn resolve_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
+    let mut ctx =
+        EvalContext::new(BTreeMap::new(), structures_by_name(module)).with_selects(&module.selects);
+    let mut errors = Vec::new();
+    let mut failed = BTreeSet::new();
+    for (property, uses) in statics_in_order(module)? {
+        let is_consequence = (uses.iter().flat_map(|formula| property_names(formula)))
+            .any(|name| failed.contains(&name));
+        if is_consequence {
+            failed.insert(property.name.clone());
+            continue;
         }
-        property
-            .rules
-            .check(&format!("static '{}'", property.name), &value, &ctx.statics)?;
-        Arc::make_mut(&mut ctx.statics).insert(property.name.clone(), value);
+        match resolve_static(property, &ctx) {
+            Ok(value) => {
+                Arc::make_mut(&mut ctx.statics).insert(property.name.clone(), value);
+            }
+            Err(err) => {
+                failed.insert(property.name.clone());
+                errors.push(err.within(&format!("static '{}'", property.name)));
+            }
+        }
     }
+    for (place, rules) in rules_with_place(module) {
+        if rules.static_names().any(|name| failed.contains(name)) {
+            continue;
+        }
+        errors.extend((rules.validate(&ctx.statics).err()).map(|err| err.within(&place)));
+    }
+    MelocDiagnostic::join(errors)?;
     Ok(Arc::unwrap_or_clone(ctx.statics))
 }
 
+fn resolve_static(property: &Static, ctx: &EvalContext) -> Result<RuntimeValue> {
+    let value = evaluate_formula(&property.value, ctx)?;
+    if !value_matches_type(&value, &property.type_expr) {
+        let actual = runtime_type_name(&value);
+        return Err(MelocDiagnostic::new(
+            ErrorCode::TypeMismatch,
+            format!(
+                "value '{}' is type [{actual}], but '{}' was expected",
+                property.value, property.type_expr
+            ),
+        ));
+    }
+    property.rules.check_value(&value, &ctx.statics)?;
+    Ok(value)
+}
+
 /// Checks that the display names of a select are those of all its options.
-fn check_display_names(select: &crate::model::Select) -> Result<()> {
+fn check_display_names(select: &Select) -> Result<()> {
     let Some(names) = &select.display_names else {
         return Ok(());
     };
@@ -216,25 +238,19 @@ fn check_result_by_option(table: &ResultByOption, env: &TypeEnv) -> Result<()> {
     Ok(())
 }
 
-/// Checks every rule whose value is the name of a static property.
-fn validate_rules(module: &Module, statics: &BTreeMap<String, RuntimeValue>) -> Result<()> {
-    let properties = (module
-        .inputs
-        .iter()
-        .map(|p| (format!("input '{}'", p.name), &p.rules)))
-    .chain((module.statics.iter()).map(|p| (format!("static '{}'", p.name), &p.rules)))
-    .chain((module.derived.iter()).map(|p| (format!("derived '{}'", p.name), &p.rules)))
-    .chain((module.output.iter()).map(|p| ("output".to_string(), &p.rules)))
-    .chain(module.structures.iter().flat_map(|s| {
-        (s.properties.iter()).map(|p| {
-            let place = format!("structure '{}': property '{}'", s.name, p.name);
-            (place, &p.rules)
-        })
-    }));
-    for (place, rules) in properties {
-        rules.validate(statics).map_err(|err| err.within(&place))?;
-    }
-    Ok(())
+/// The rules of every property, except the static ones, whose rules are checked
+/// with their value.
+fn rules_with_place(module: &Module) -> impl Iterator<Item = (String, &Rules)> {
+    (module.inputs.iter())
+        .map(|p| (format!("input '{}'", p.name), &p.rules))
+        .chain((module.derived.iter()).map(|p| (format!("derived '{}'", p.name), &p.rules)))
+        .chain((module.output.iter()).map(|p| ("output".to_string(), &p.rules)))
+        .chain(module.structures.iter().flat_map(|s| {
+            (s.properties.iter()).map(|p| {
+                let place = format!("structure '{}': property '{}'", s.name, p.name);
+                (place, &p.rules)
+            })
+        }))
 }
 
 /// The derived properties in the order in which they must be calculated.
@@ -262,13 +278,57 @@ pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, 
         .map_err(MelocDiagnostic::in_module)
 }
 
+/// Validates a module by stages (spec §9.1). All the errors of a stage are
+/// reported, and the next one only starts when there are none. The reader has
+/// already checked the document and the fields.
 fn validate(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
     validate_doctype(&module.doctype)?;
-    validate_safe_name(&module.name, "module name")?;
+    check_declarations(module)?;
+    check_formulas(module)?;
+    resolve_statics(module)
+}
+
+/// Checks a name and adds it to those of its scope.
+fn declare_name(names: &mut BTreeSet<String>, name: &str, kind: &str) -> Result<()> {
+    validate_safe_name(name, &format!("{kind} name"))?;
+    if !names.insert(name.to_string()) {
+        return Err(MelocDiagnostic::new(
+            ErrorCode::NameDuplicate,
+            format!("{kind} name '{name}' is already used"),
+        ));
+    }
+    Ok(())
+}
+
+/// Like `declare_name`, but for the names that can be used as a type.
+fn declare_type(names: &mut BTreeSet<String>, name: &str, kind: &str) -> Result<()> {
+    if TYPE_KEYWORDS.contains(&name) {
+        return Err(MelocDiagnostic::new(
+            ErrorCode::NameReserved,
+            format!("{kind} name '{name}' is reserved"),
+        ));
+    }
+    declare_name(names, name, kind)
+}
+
+fn check_not_blank(field: &str, text: &str) -> Result<()> {
+    if text.trim().is_empty() {
+        return Err(MelocDiagnostic::new(
+            ErrorCode::FieldEmpty,
+            format!("field '{field}' must not be empty"),
+        ));
+    }
+    Ok(())
+}
+
+/// Checks the names and the types of every element.
+fn check_declarations(module: &Module) -> Result<()> {
+    let mut errors = Vec::new();
+    errors.extend(validate_safe_name(&module.name, "module name").err());
     if let Some(version) = &module.version
         && !is_semver(version)
     {
-        return Err(MelocDiagnostic::new(
+        errors.push(MelocDiagnostic::new(
             ErrorCode::VersionInvalidVersion,
             format!(
                 "invalid version '{version}': expected a complete semantic version, such as '1.0.0'"
@@ -276,232 +336,201 @@ fn validate(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
         ));
     }
 
-    // Structure names are collected first so property type expressions can
-    // reference other structures (forward references allowed, anidación).
-    let mut structure_names = std::collections::BTreeSet::new();
-    let structures_map: BTreeMap<String, Structure> = module
-        .structures
-        .iter()
-        .cloned()
-        .map(|s| (s.name.clone(), s))
-        .collect();
+    // Structures and selects go first, because any type can use them.
+    let mut type_names = BTreeSet::new();
     for (position, structure) in module.structures.iter().enumerate() {
-        let place = item_place("structures", position);
-        validate_safe_name(&structure.name, "structure name").map_err(|err| err.within(&place))?;
-        if TYPE_KEYWORDS.contains(&structure.name.as_str()) {
-            return Err(MelocDiagnostic::new(
-                ErrorCode::NameReserved,
-                format!("structure name '{}' is reserved", structure.name),
-            )
-            .within(&place));
-        }
-        if !structure_names.insert(structure.name.clone()) {
-            return Err(MelocDiagnostic::new(
-                ErrorCode::NameDuplicate,
-                format!("duplicate structure name '{}'", structure.name),
-            )
-            .within(&place));
-        }
+        let declared = declare_type(&mut type_names, &structure.name, "structure");
+        errors.extend(
+            declared
+                .err()
+                .map(|err| err.within(&item_place("structures", position))),
+        );
     }
-
-    reject_endless_structures(module)?;
-
     // Selects share their scope with the properties: `player.x`.
-    let mut property_names = std::collections::BTreeSet::new();
-    let mut type_names = structure_names.clone();
+    let mut names = BTreeSet::new();
     for (position, select) in module.selects.iter().enumerate() {
-        let place = item_place("selects", position);
-        validate_safe_name(&select.name, "select name").map_err(|err| err.within(&place))?;
-        if TYPE_KEYWORDS.contains(&select.name.as_str()) {
-            return Err(MelocDiagnostic::new(
-                ErrorCode::NameReserved,
-                format!("select name '{}' is reserved", select.name),
-            )
-            .within(&place));
+        let declared = declare_type(&mut type_names, &select.name, "select");
+        names.insert(select.name.clone());
+        let place = place_of("selects", "select", position, &select.name, &declared);
+        errors.extend(
+            declared
+                .err()
+                .map(|err| err.within(&item_place("selects", position))),
+        );
+        errors.extend(check_options(select).err().map(|err| err.within(&place)));
+    }
+
+    // A type that uses a structure or a select with a wrong name is only a
+    // consequence of that error.
+    let wrong_names: BTreeSet<&str> = (module.structures.iter().map(|s| s.name.as_str()))
+        .chain(module.selects.iter().map(|s| s.name.as_str()))
+        .filter(|name| !type_names.contains(*name))
+        .collect();
+    let check_type = |type_expr: &str| {
+        let base = type_expr.rsplit('(').next().unwrap_or(type_expr);
+        if wrong_names.contains(base.trim_end_matches([')', '?'])) {
+            return Ok(());
         }
-        if !type_names.insert(select.name.clone()) {
-            return Err(MelocDiagnostic::new(
-                ErrorCode::NameDuplicate,
-                format!("select name '{}' is already used", select.name),
-            )
-            .within(&place));
-        }
-        property_names.insert(select.name.clone());
-        if select.options.is_empty() {
-            return Err(MelocDiagnostic::new(
-                ErrorCode::FieldEmpty,
-                format!("field 'options' must not be empty"),
-            )
-            .within(&format!("select '{}'", select.name)));
-        }
-        let mut options = std::collections::BTreeSet::new();
-        for (position, option) in select.options.iter().enumerate() {
-            let place = format!(
-                "select '{}': {}",
-                select.name,
-                item_place("options", position)
+        validate_type_expr_with_names(type_expr, &type_names)
+    };
+
+    // Checks the name of a property, its type and its formula, if it has one.
+    let mut check = |names: &mut BTreeSet<String>,
+                     outer: Option<&str>,
+                     (field, kind, position): (&str, &str, usize),
+                     (name, type_expr): (&str, &str),
+                     formula: Option<(&str, &str)>| {
+        let declared = declare_name(names, name, kind);
+        let place = place_of(field, kind, position, name, &declared);
+        let found = [
+            (declared.err()).map(|err| err.within(&item_place(field, position))),
+            (check_type(type_expr).err()).map(|err| err.within(&place)),
+            (formula.and_then(|(field, text)| check_not_blank(field, text).err()))
+                .map(|err| err.within(&place)),
+        ];
+        errors.extend(found.into_iter().flatten().map(|err| match outer {
+            Some(outer) => err.within(outer),
+            None => err,
+        }));
+    };
+    for (position, p) in module.statics.iter().enumerate() {
+        let element = ("static", "static", position);
+        let value = Some(("value", p.value.as_str()));
+        check(&mut names, None, element, (&p.name, &p.type_expr), value);
+    }
+    for (position, p) in module.inputs.iter().enumerate() {
+        let element = ("inputs", "input", position);
+        check(&mut names, None, element, (&p.name, &p.type_expr), None);
+    }
+    for (position, p) in module.derived.iter().enumerate() {
+        let element = ("derived", "derived", position);
+        let formula = match &p.calculation {
+            Calculation::Formula(formula) => Some(("formula", formula.as_str())),
+            Calculation::ResultByOption(_) => None,
+        };
+        check(&mut names, None, element, (&p.name, &p.type_expr), formula);
+    }
+    for structure in &module.structures {
+        let outer = format!("structure '{}'", structure.name);
+        let mut names = BTreeSet::new();
+        for (position, p) in structure.properties.iter().enumerate() {
+            let element = ("properties", "property", position);
+            check(
+                &mut names,
+                Some(&outer),
+                element,
+                (&p.name, &p.type_expr),
+                None,
             );
-            validate_option_name(option).map_err(|err| err.within(&place))?;
-            if !options.insert(option) {
-                return Err(MelocDiagnostic::new(
-                    ErrorCode::NameDuplicate,
-                    format!("duplicate option '{option}'"),
-                )
-                .within(&place));
+        }
+    }
+    if let Some(output) = &module.output {
+        let found = [
+            check_type(&output.type_expr),
+            check_not_blank("formula", &output.formula),
+        ];
+        errors.extend(
+            found
+                .into_iter()
+                .filter_map(|r| r.err())
+                .map(|err| err.within("output")),
+        );
+    }
+
+    MelocDiagnostic::join(errors)
+}
+
+/// The place of an element: its position when its name cannot identify it.
+fn place_of(field: &str, kind: &str, position: usize, name: &str, declared: &Result<()>) -> String {
+    match declared {
+        Ok(()) => format!("{kind} '{name}'"),
+        Err(_) => item_place(field, position),
+    }
+}
+
+fn check_options(select: &Select) -> Result<()> {
+    check_not_blank("options", if select.options.is_empty() { "" } else { "-" })?;
+    let mut errors = Vec::new();
+    let mut options = BTreeSet::new();
+    for (position, option) in select.options.iter().enumerate() {
+        let checked = validate_option_name(option).and_then(|()| {
+            if options.insert(option) {
+                return Ok(());
             }
-        }
-        check_display_names(select)
-            .map_err(|err| err.within(&format!("select '{}'", select.name)))?;
-    }
-
-    for (position, property) in module.statics.iter().enumerate() {
-        let place = item_place("static", position);
-        validate_safe_name(&property.name, "static name").map_err(|err| err.within(&place))?;
-        if !property_names.insert(property.name.clone()) {
-            return Err(MelocDiagnostic::new(
+            Err(MelocDiagnostic::new(
                 ErrorCode::NameDuplicate,
-                format!("duplicate property name '{}'", property.name),
-            )
-            .within(&place));
-        }
-        validate_type_expr_with_names(&property.type_expr, &type_names)
-            .map_err(|err| err.within(&format!("static '{}'", property.name)))?;
-        if property.value.trim().is_empty() {
-            return Err(MelocDiagnostic::new(
-                ErrorCode::FieldEmpty,
-                format!("field 'value' must not be empty"),
-            )
-            .within(&format!("static '{}'", property.name)));
-        }
+                format!("duplicate option '{option}'"),
+            ))
+        });
+        errors.extend(
+            checked
+                .err()
+                .map(|err| err.within(&item_place("options", position))),
+        );
     }
+    // with an incorrect option, its display name would be wrong too
+    MelocDiagnostic::join(errors)?;
+    check_display_names(select)
+}
 
-    let statics = resolve_statics(module)?;
-    validate_rules(module, &statics)?;
+/// Checks the type of every formula, and that no property or structure depends
+/// on itself.
+/// Only the declared types are needed, so a wrong formula does not affect the
+/// ones that use its property.
+fn check_formulas(module: &Module) -> Result<()> {
+    let structures = structures_by_name(module);
+    let mut errors = Vec::new();
+    errors.extend(reject_endless_structures(module).err());
 
-    // Derived formulas see the statics, the inputs and the other deriveds.
-    let mut env = TypeEnv::new(&structures_map, &module.selects);
+    let mut env = TypeEnv::new(&structures, &module.selects);
     for property in &module.statics {
         env.declare(&property.name, &property.type_expr);
     }
+    for property in &module.statics {
+        let place = format!("static '{}'", property.name);
+        let checked =
+            check_formula_type(&place, "value", &property.value, &property.type_expr, &env);
+        errors.extend(checked.err());
+    }
+    errors.extend(statics_in_order(module).err());
 
-    let mut input_names = std::collections::BTreeSet::new();
-    for (position, input) in module.inputs.iter().enumerate() {
-        let place = item_place("inputs", position);
-        validate_safe_name(&input.name, "input name").map_err(|err| err.within(&place))?;
-        if !input_names.insert(input.name.clone()) {
-            return Err(MelocDiagnostic::new(
-                ErrorCode::NameDuplicate,
-                format!("duplicate input name '{}'", input.name),
-            )
-            .within(&place));
-        }
-        if !property_names.insert(input.name.clone()) {
-            return Err(MelocDiagnostic::new(
-                ErrorCode::NameDuplicate,
-                format!("property name '{}' is already used", input.name),
-            )
-            .within(&place));
-        }
-        validate_type_expr_with_names(&input.type_expr, &type_names)
-            .map_err(|err| err.within(&format!("input '{}'", input.name)))?;
+    // Derived formulas also see the inputs and the other deriveds.
+    for input in &module.inputs {
         env.declare(&input.name, &input.type_expr);
     }
-
-    let mut derived_names = std::collections::BTreeSet::new();
-    for (position, derived) in module.derived.iter().enumerate() {
-        let place = item_place("derived", position);
-        validate_safe_name(&derived.name, "derived name").map_err(|err| err.within(&place))?;
-        if !derived_names.insert(derived.name.clone()) {
-            return Err(MelocDiagnostic::new(
-                ErrorCode::NameDuplicate,
-                format!("duplicate derived name '{}'", derived.name),
-            )
-            .within(&place));
-        }
-        if !property_names.insert(derived.name.clone()) {
-            return Err(MelocDiagnostic::new(
-                ErrorCode::NameDuplicate,
-                format!("property name '{}' is already used", derived.name),
-            )
-            .within(&place));
-        }
-        validate_type_expr_with_names(&derived.type_expr, &type_names)
-            .map_err(|err| err.within(&format!("derived '{}'", derived.name)))?;
-        if let Calculation::Formula(formula) = &derived.calculation
-            && formula.trim().is_empty()
-        {
-            return Err(MelocDiagnostic::new(
-                ErrorCode::FieldEmpty,
-                format!("field 'formula' must not be empty"),
-            )
-            .within(&format!("derived '{}'", derived.name)));
-        }
-    }
-    for derived in deriveds_in_order(module)? {
-        let place = format!("derived '{}'", derived.name);
-        match &derived.calculation {
-            Calculation::Formula(formula) => {
-                check_formula_type(&place, "formula", formula, &derived.type_expr, &env)?;
-            }
-            Calculation::ResultByOption(table) => {
-                check_result_by_option(table, &env).map_err(|err| err.within(&place))?;
-                for (option, formula) in &table.results {
-                    let place = format!("{place}, result '{option}'");
-                    check_formula_type(&place, "formula", formula, &derived.type_expr, &env)?;
-                }
-            }
-        }
+    for derived in &module.derived {
         env.declare(&derived.name, &derived.type_expr);
     }
+    for derived in &module.derived {
+        let place = format!("derived '{}'", derived.name);
+        let mut check = |place: &str, formula: &str| {
+            let checked = check_formula_type(place, "formula", formula, &derived.type_expr, &env);
+            errors.extend(checked.err());
+        };
+        match &derived.calculation {
+            Calculation::Formula(formula) => check(&place, formula),
+            Calculation::ResultByOption(table) => {
+                for (option, formula) in &table.results {
+                    check(&format!("{place}, result '{option}'"), formula);
+                }
+                let checked = check_result_by_option(table, &env);
+                errors.extend(checked.err().map(|err| err.within(&place)));
+            }
+        }
+    }
+    errors.extend(deriveds_in_order(module).err());
 
     if let Some(output) = &module.output {
-        validate_type_expr_with_names(&output.type_expr, &type_names)
-            .map_err(|err| err.within("output"))?;
-        if output.formula.trim().is_empty() {
-            return Err(MelocDiagnostic::new(
-                ErrorCode::FieldEmpty,
-                "field 'formula' must not be empty",
-            )
-            .within("output"));
-        }
-        check_formula_type(
+        let checked = check_formula_type(
             "output",
             "formula",
             &output.formula,
             &output.type_expr,
             &env,
-        )?;
+        );
+        errors.extend(checked.err());
     }
-
-    // Validate the properties of each structure: safe and unique names, and
-    // valid types.
-    for structure in &module.structures {
-        let mut property_names = std::collections::BTreeSet::new();
-        for (position, prop) in structure.properties.iter().enumerate() {
-            let place = format!(
-                "structure '{}': {}",
-                structure.name,
-                item_place("properties", position)
-            );
-            validate_safe_name(&prop.name, "structure property name")
-                .map_err(|err| err.within(&place))?;
-            if !property_names.insert(prop.name.clone()) {
-                return Err(MelocDiagnostic::new(
-                    ErrorCode::NameDuplicate,
-                    format!("duplicate property name '{}'", prop.name),
-                )
-                .within(&place));
-            }
-            validate_type_expr_with_names(&prop.type_expr, &type_names).map_err(|err| {
-                err.within(&format!(
-                    "structure '{}': property '{}'",
-                    structure.name, prop.name
-                ))
-            })?;
-        }
-    }
-
-    Ok(statics)
+    MelocDiagnostic::join(errors)
 }
 
 /// The place of an element that cannot be named, counted from 1.
@@ -541,7 +570,7 @@ fn reject_endless_structures(module: &Module) -> Result<()> {
         })
 }
 
-fn validate_doctype(doctype: &str) -> Result<()> {
+pub(crate) fn validate_doctype(doctype: &str) -> Result<()> {
     let prefix = "meloc@";
     let suffix = "/module";
     if !doctype.starts_with(prefix) || !doctype.ends_with(suffix) {
@@ -760,7 +789,7 @@ pub fn validate_type_expr(expr: &str) -> Result<()> {
             "field 'type' must not be empty",
         ));
     }
-    let empty_set = std::collections::BTreeSet::new();
+    let empty_set = BTreeSet::new();
     let mut parser = TypeParser::new(expr, &empty_set);
     parser.parse_type().map_err(|mut err| {
         if err.code == ErrorCode::DeclarationInvalidType {
@@ -779,10 +808,7 @@ pub fn validate_type_expr(expr: &str) -> Result<()> {
 
 /// Like `validate_type_expr`, but also accepts user-defined structure and select names
 /// as valid type expressions (e.g. `person` or `person?`).
-fn validate_type_expr_with_names(
-    expr: &str,
-    structure_names: &std::collections::BTreeSet<String>,
-) -> Result<()> {
+fn validate_type_expr_with_names(expr: &str, structure_names: &BTreeSet<String>) -> Result<()> {
     let expr = expr.trim();
     if expr.is_empty() {
         return Err(MelocDiagnostic::new(
@@ -811,11 +837,11 @@ struct TypeParser<'a> {
     pos: usize,
     /// Lists being read, one inside another.
     depth: usize,
-    structure_names: &'a std::collections::BTreeSet<String>,
+    structure_names: &'a BTreeSet<String>,
 }
 
 impl<'a> TypeParser<'a> {
-    fn new(input: &'a str, structure_names: &'a std::collections::BTreeSet<String>) -> Self {
+    fn new(input: &'a str, structure_names: &'a BTreeSet<String>) -> Self {
         Self {
             input,
             pos: 0,

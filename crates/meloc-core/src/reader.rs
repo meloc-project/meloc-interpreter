@@ -6,7 +6,7 @@ use crate::model::{
     Structure, StructureProperty, Test,
 };
 use crate::rules::Rules;
-use crate::validation::{item_place, validate_safe_name};
+use crate::validation::{item_place, validate_doctype, validate_safe_name};
 use nested_text::{Top, Value, loads};
 
 fn invalid(code: ErrorCode, message: impl Into<String>) -> MelocDiagnostic {
@@ -74,29 +74,33 @@ fn parse_items<T>(
     kind: &str,
     parse: impl Fn(&[(String, Value)]) -> Result<T>,
 ) -> Result<Vec<T>> {
-    as_items(value, field)?
-        .iter()
-        .enumerate()
-        .map(|(index, item)| {
-            let Some(pairs) = item.as_dict() else {
-                return Err(
-                    invalid(ErrorCode::FieldWrongShape, "each item must be a dictionary")
-                        .within(&item_place(field, index)),
-                );
-            };
-            parse(pairs).map_err(|err| {
+    let mut errors = Vec::new();
+    let mut items = Vec::new();
+    for (index, item) in as_items(value, field)?.iter().enumerate() {
+        let Some(pairs) = item.as_dict() else {
+            errors.push(
+                invalid(ErrorCode::FieldWrongShape, "each item must be a dictionary")
+                    .within(&item_place(field, index)),
+            );
+            continue;
+        };
+        match parse(pairs) {
+            Ok(item) => items.push(item),
+            Err(err) => {
                 let name = pairs
                     .iter()
                     .find(|(key, _)| key == "name")
                     .and_then(|(_, name)| name.as_str())
                     .filter(|name| validate_safe_name(name, kind).is_ok());
-                err.within(&match name {
+                errors.push(err.within(&match name {
                     Some(name) => format!("{kind} '{name}'"),
                     None => item_place(field, index),
-                })
-            })
-        })
-        .collect()
+                }));
+            }
+        }
+    }
+    MelocDiagnostic::join(errors)?;
+    Ok(items)
 }
 
 fn missing(field: &str) -> MelocDiagnostic {
@@ -113,17 +117,80 @@ fn unknown(field: &str) -> MelocDiagnostic {
     )
 }
 
-fn required_text(pairs: &[(String, Value)], key: &str) -> Result<String> {
-    pairs
-        .iter()
-        .find(|(k, _)| k == key)
-        .map(|(_, v)| v)
-        .ok_or_else(|| missing(key))
-        .and_then(|v| as_text(v, key))
+/// The fields of an element, which collect all their errors.
+struct Fields<'a> {
+    pairs: &'a [(String, Value)],
+    known: Vec<&'a str>,
+    /// With the position of their field, to report them in that order.
+    errors: Vec<(usize, MelocDiagnostic)>,
 }
 
-/// Reads an optional text that describes an element, such as its intention.
-fn parse_description(value: &Value, field: &str) -> Result<Option<String>> {
+impl<'a> Fields<'a> {
+    fn new(pairs: &'a [(String, Value)]) -> Self {
+        Self {
+            pairs,
+            known: Vec::new(),
+            errors: Vec::new(),
+        }
+    }
+
+    fn has(&self, key: &str) -> bool {
+        self.pairs.iter().any(|(k, _)| k == key)
+    }
+
+    /// Reads a field that can be omitted.
+    fn optional<T>(
+        &mut self,
+        key: &'a str,
+        read: impl FnOnce(&Value, &str) -> Result<T>,
+    ) -> Option<T> {
+        self.known.push(key);
+        let position = self.pairs.iter().position(|(k, _)| k == key)?;
+        read(&self.pairs[position].1, key)
+            .map_err(|err| self.errors.push((position, err)))
+            .ok()
+    }
+
+    fn required<T>(
+        &mut self,
+        key: &'a str,
+        read: impl FnOnce(&Value, &str) -> Result<T>,
+    ) -> Option<T> {
+        if !self.has(key) {
+            self.error(missing(key));
+        }
+        self.optional(key, read)
+    }
+
+    /// Reads the rules, which depend on the type of the element.
+    fn rules(&mut self, type_expr: Option<&str>) -> Rules {
+        self.optional("rules", |value, key| {
+            let rules = parse_texts(value, key)?;
+            type_expr.map_or(Ok(Rules::default()), |t| Rules::parse(t, &rules))
+        })
+        .unwrap_or_default()
+    }
+
+    /// Adds an error that does not belong to one of the fields.
+    fn error(&mut self, err: MelocDiagnostic) {
+        self.errors.push((usize::MAX, err));
+    }
+
+    /// Returns the element, which is only `None` when a field has an error.
+    fn finish<T>(mut self, element: Option<T>) -> Result<T> {
+        for (position, (key, _)) in self.pairs.iter().enumerate() {
+            if !self.known.contains(&key.as_str()) {
+                self.errors.push((position, unknown(key)));
+            }
+        }
+        self.errors.sort_by_key(|(position, _)| *position);
+        MelocDiagnostic::join(self.errors.into_iter().map(|(_, err)| err).collect())?;
+        Ok(element.expect("an element without errors has all its required fields"))
+    }
+}
+
+/// Reads a text that describes an element, such as its intention.
+fn parse_description(value: &Value, field: &str) -> Result<String> {
     let text = as_text(value, field)?;
     if text.trim().is_empty() {
         return Err(invalid(
@@ -131,11 +198,11 @@ fn parse_description(value: &Value, field: &str) -> Result<Option<String>> {
             format!("field '{field}' must not be empty"),
         ));
     }
-    Ok(Some(text))
+    Ok(text)
 }
 
-fn parse_access(value: &Value) -> Result<StaticAccess> {
-    match as_text(value, "access")?.as_str() {
+fn parse_access(value: &Value, field: &str) -> Result<StaticAccess> {
+    match as_text(value, field)?.as_str() {
         "open" => Ok(StaticAccess::Open),
         "private" => Err(invalid(
             ErrorCode::FieldInvalidOption,
@@ -157,305 +224,187 @@ fn parse_texts(value: &Value, field: &str) -> Result<Vec<(String, String)>> {
 }
 
 fn parse_input(pairs: &[(String, Value)]) -> Result<Input> {
-    let mut rules = Vec::new();
-    let mut name = None;
-    let mut type_expr = None;
-    let mut display_name = None;
-    let mut intention = None;
-
-    for (key, value) in pairs {
-        match key.as_str() {
-            "name" => name = Some(as_text(value, "name")?),
-            "type" => type_expr = Some(as_text(value, "type")?),
-            "rules" => rules = parse_texts(value, "rules")?,
-            "default-value" => {
-                return Err(invalid(
-                    ErrorCode::FieldUnknown,
-                    "'default-value' does not exist: an omitted optional input is none; \
-                     use a formula such as 'if input = some then input else ...'",
-                ));
-            }
-            "display-name" => display_name = parse_description(value, "display-name")?,
-            "intention" => intention = parse_description(value, "intention")?,
-            other => return Err(unknown(other)),
-        }
-    }
-
-    let name = name.ok_or_else(|| missing("name"))?;
-    let type_expr = type_expr.ok_or_else(|| missing("type"))?;
-    Ok(Input {
+    let mut fields = Fields::new(pairs);
+    let name = fields.required("name", as_text);
+    let type_expr = fields.required("type", as_text);
+    let rules = fields.rules(type_expr.as_deref());
+    let display_name = fields.optional("display-name", parse_description);
+    let intention = fields.optional("intention", parse_description);
+    fields.optional("default-value", |_, _| -> Result<()> {
+        Err(invalid(
+            ErrorCode::FieldUnknown,
+            "'default-value' does not exist: an omitted optional input is none; \
+             use a formula such as 'if input = some then input else ...'",
+        ))
+    });
+    fields.finish(name.zip(type_expr).map(|(name, type_expr)| Input {
         intention,
         name,
         display_name,
-        rules: Rules::parse(&type_expr, &rules)?,
+        rules,
         type_expr,
-    })
+    }))
 }
 
 fn parse_static(pairs: &[(String, Value)]) -> Result<Static> {
-    let mut rules = Vec::new();
-    let mut name = None;
-    let mut type_expr = None;
-    let mut access = StaticAccess::Private;
-    let mut value_str = None;
-    let mut display_name = None;
-    let mut intention = None;
-
-    for (key, value) in pairs {
-        match key.as_str() {
-            "name" => name = Some(as_text(value, "name")?),
-            "type" => type_expr = Some(as_text(value, "type")?),
-            "rules" => rules = parse_texts(value, "rules")?,
-            "access" => access = parse_access(value)?,
-            "value" => value_str = Some(as_text(value, "value")?),
-            "display-name" => display_name = parse_description(value, "display-name")?,
-            "intention" => intention = parse_description(value, "intention")?,
-            other => return Err(unknown(other)),
-        }
-    }
-
-    let name = name.ok_or_else(|| missing("name"))?;
-    let type_expr = type_expr.ok_or_else(|| missing("type"))?;
-    Ok(Static {
+    let mut fields = Fields::new(pairs);
+    let name = fields.required("name", as_text);
+    let type_expr = fields.required("type", as_text);
+    let value = fields.required("value", as_text);
+    let rules = fields.rules(type_expr.as_deref());
+    let access = fields.optional("access", parse_access);
+    let display_name = fields.optional("display-name", parse_description);
+    let intention = fields.optional("intention", parse_description);
+    let required = name.zip(type_expr).zip(value);
+    fields.finish(required.map(|((name, type_expr), value)| Static {
         intention,
         name,
         display_name,
-        rules: Rules::parse(&type_expr, &rules)?,
+        rules,
         type_expr,
-        access,
-        value: value_str.ok_or_else(|| missing("value"))?,
-    })
+        access: access.unwrap_or(StaticAccess::Private),
+        value,
+    }))
 }
 
 fn parse_output(pairs: &[(String, Value)]) -> Result<Output> {
-    let mut rules = Vec::new();
-    let mut type_expr = None;
-    let mut formula = None;
-    let mut intention = None;
-
-    for (key, value) in pairs {
-        match key.as_str() {
-            "type" => type_expr = Some(as_text(value, "type")?),
-            "rules" => rules = parse_texts(value, "rules")?,
-            "formula" => formula = Some(as_text(value, "formula")?),
-            "intention" => intention = parse_description(value, "intention")?,
-            other => return Err(unknown(other)),
-        }
-    }
-
-    let type_expr = type_expr.ok_or_else(|| missing("type"))?;
-    Ok(Output {
+    let mut fields = Fields::new(pairs);
+    let type_expr = fields.required("type", as_text);
+    let formula = fields.required("formula", as_text);
+    let rules = fields.rules(type_expr.as_deref());
+    let intention = fields.optional("intention", parse_description);
+    let required = type_expr.zip(formula);
+    fields.finish(required.map(|(type_expr, formula)| Output {
         intention,
-        rules: Rules::parse(&type_expr, &rules)?,
+        rules,
         type_expr,
-        formula: formula.ok_or_else(|| missing("formula"))?,
-    })
+        formula,
+    }))
 }
 
 fn parse_structure_property(pairs: &[(String, Value)]) -> Result<StructureProperty> {
-    let mut rules = Vec::new();
-    let mut name = None;
-    let mut type_expr = None;
-    let mut display_name = None;
-    let mut intention = None;
-
-    for (key, value) in pairs {
-        match key.as_str() {
-            "name" => name = Some(as_text(value, "name")?),
-            "type" => type_expr = Some(as_text(value, "type")?),
-            "rules" => rules = parse_texts(value, "rules")?,
-            "display-name" => display_name = parse_description(value, "display-name")?,
-            "intention" => intention = parse_description(value, "intention")?,
-            other => {
-                return Err(unknown(other));
-            }
-        }
-    }
-
-    let name = name.ok_or_else(|| missing("name"))?;
-    let type_expr = type_expr.ok_or_else(|| missing("type"))?;
-    Ok(StructureProperty {
+    let mut fields = Fields::new(pairs);
+    let name = fields.required("name", as_text);
+    let type_expr = fields.required("type", as_text);
+    let rules = fields.rules(type_expr.as_deref());
+    let display_name = fields.optional("display-name", parse_description);
+    let intention = fields.optional("intention", parse_description);
+    let required = name.zip(type_expr);
+    fields.finish(required.map(|(name, type_expr)| StructureProperty {
         intention,
         name,
         display_name,
-        rules: Rules::parse(&type_expr, &rules)?,
+        rules,
         type_expr,
-    })
+    }))
 }
 
 fn parse_structure(pairs: &[(String, Value)]) -> Result<Structure> {
-    let mut name = None;
-    let mut properties = None;
-    let mut intention = None;
-
-    for (key, value) in pairs {
-        match key.as_str() {
-            "name" => name = Some(as_text(value, "name")?),
-            "properties" => {
-                properties = Some(parse_items(
-                    value,
-                    "properties",
-                    "property",
-                    parse_structure_property,
-                )?);
-            }
-            "intention" => intention = parse_description(value, "intention")?,
-            other => return Err(unknown(other)),
-        }
-    }
-
-    Ok(Structure {
+    let mut fields = Fields::new(pairs);
+    let name = fields.required("name", as_text);
+    let properties = fields.required("properties", |value, field| {
+        parse_items(value, field, "property", parse_structure_property)
+    });
+    let intention = fields.optional("intention", parse_description);
+    let required = name.zip(properties);
+    fields.finish(required.map(|(name, properties)| Structure {
         intention,
-        name: name.ok_or_else(|| missing("name"))?,
-        properties: properties.ok_or_else(|| missing("properties"))?,
-    })
+        name,
+        properties,
+    }))
+}
+
+fn parse_display_names(value: &Value, field: &str) -> Result<Vec<(String, String)>> {
+    let names = parse_texts(value, field)?;
+    match names.iter().find(|(_, name)| name.trim().is_empty()) {
+        Some((option, _)) => Err(invalid(
+            ErrorCode::FieldEmpty,
+            format!("the display name of '{option}' must not be empty"),
+        )),
+        None => Ok(names),
+    }
 }
 
 fn parse_select(pairs: &[(String, Value)]) -> Result<Select> {
-    let mut name = None;
-    let mut options = None;
-    let mut display_names = None;
-    let mut intention = None;
-
-    for (key, value) in pairs {
-        match key.as_str() {
-            "name" => name = Some(as_text(value, "name")?),
-            "options" => {
-                let items = as_items(value, "options")?;
-                options = Some(
-                    items
-                        .iter()
-                        .map(|item| as_text(item, "options"))
-                        .collect::<Result<_>>()?,
-                );
-            }
-            "display-names" => {
-                let names = parse_texts(value, "display-names")?;
-                for (option, name) in &names {
-                    if name.trim().is_empty() {
-                        return Err(invalid(
-                            ErrorCode::FieldEmpty,
-                            format!("the display name of '{option}' must not be empty"),
-                        ));
-                    }
-                }
-                display_names = Some(names);
-            }
-            "intention" => intention = parse_description(value, "intention")?,
-            other => return Err(unknown(other)),
-        }
-    }
-
-    Ok(Select {
+    let mut fields = Fields::new(pairs);
+    let name = fields.required("name", as_text);
+    let options = fields.required("options", |value, field| {
+        (as_items(value, field)?.iter())
+            .map(|item| as_text(item, field))
+            .collect::<Result<_>>()
+    });
+    let display_names = fields.optional("display-names", parse_display_names);
+    let intention = fields.optional("intention", parse_description);
+    let required = name.zip(options);
+    fields.finish(required.map(|(name, options)| Select {
         intention,
-        name: name.ok_or_else(|| missing("name"))?,
-        options: options.ok_or_else(|| missing("options"))?,
+        name,
+        options,
         display_names,
-    })
+    }))
 }
 
 fn parse_derived(pairs: &[(String, Value)]) -> Result<Derived> {
-    let mut rules = Vec::new();
-    let mut name = None;
-    let mut type_expr = None;
-    let mut access = StaticAccess::Private;
-    let mut formula = None;
-    let mut table = None;
-    let mut display_name = None;
-    let mut intention = None;
-
-    for (key, value) in pairs {
-        match key.as_str() {
-            "name" => name = Some(as_text(value, "name")?),
-            "type" => type_expr = Some(as_text(value, "type")?),
-            "rules" => rules = parse_texts(value, "rules")?,
-            "access" => access = parse_access(value)?,
-            "formula" => formula = Some(as_text(value, "formula")?),
-            "result-by-option" => {
-                let pairs = as_pairs(value, "result-by-option")?;
-                table = Some(parse_result_by_option(pairs)?);
-            }
-            "display-name" => display_name = parse_description(value, "display-name")?,
-            "intention" => intention = parse_description(value, "intention")?,
-            other => return Err(unknown(other)),
-        }
+    let mut fields = Fields::new(pairs);
+    let name = fields.required("name", as_text);
+    let type_expr = fields.required("type", as_text);
+    let formula = fields.optional("formula", as_text);
+    let table = fields.optional("result-by-option", parse_result_by_option);
+    match (fields.has("formula"), fields.has("result-by-option")) {
+        (true, true) => fields.error(invalid(
+            ErrorCode::FieldIncompatible,
+            "fields 'formula' and 'result-by-option' cannot be used together",
+        )),
+        (false, false) => fields.error(invalid(
+            ErrorCode::FieldMissing,
+            "missing required field 'formula' or 'result-by-option'",
+        )),
+        _ => {}
     }
-
-    let name = name.ok_or_else(|| missing("name"))?;
-    let type_expr = type_expr.ok_or_else(|| missing("type"))?;
-    let calculation = match (formula, table) {
-        (Some(formula), None) => Calculation::Formula(formula),
-        (None, Some(table)) => Calculation::ResultByOption(table),
-        (Some(_), Some(_)) => {
-            return Err(invalid(
-                ErrorCode::FieldIncompatible,
-                "fields 'formula' and 'result-by-option' cannot be used together",
-            ));
-        }
-        (None, None) => {
-            return Err(invalid(
-                ErrorCode::FieldMissing,
-                "missing required field 'formula' or 'result-by-option'",
-            ));
-        }
-    };
-    Ok(Derived {
+    let calculation =
+        (formula.map(Calculation::Formula)).or(table.map(Calculation::ResultByOption));
+    let rules = fields.rules(type_expr.as_deref());
+    let access = fields.optional("access", parse_access);
+    let display_name = fields.optional("display-name", parse_description);
+    let intention = fields.optional("intention", parse_description);
+    let required = name.zip(type_expr).zip(calculation);
+    fields.finish(required.map(|((name, type_expr), calculation)| Derived {
         intention,
         name,
         display_name,
-        rules: Rules::parse(&type_expr, &rules)?,
+        rules,
         type_expr,
-        access,
+        access: access.unwrap_or(StaticAccess::Private),
         calculation,
-    })
+    }))
 }
 
-fn parse_result_by_option(pairs: &[(String, Value)]) -> Result<ResultByOption> {
-    let mut property = None;
-    let mut results = None;
-
-    for (key, value) in pairs {
-        match key.as_str() {
-            "property" => property = Some(as_text(value, "property")?),
-            "results" => results = Some(parse_texts(value, "results")?),
-            other => return Err(unknown(other)),
-        }
-    }
-
-    Ok(ResultByOption {
-        property: property.ok_or_else(|| missing("property"))?,
-        results: results.ok_or_else(|| missing("results"))?,
-    })
+fn parse_result_by_option(value: &Value, field: &str) -> Result<ResultByOption> {
+    let mut fields = Fields::new(as_pairs(value, field)?);
+    let property = fields.required("property", as_text);
+    let results = fields.required("results", parse_texts);
+    let required = property.zip(results);
+    fields.finish(required.map(|(property, results)| ResultByOption { property, results }))
 }
 
 fn parse_test(pairs: &[(String, Value)]) -> Result<Test> {
-    let mut intention = None;
-    let mut inputs = Vec::new();
-    let mut expected_derived = Vec::new();
-    let mut expected_output = None;
-
-    for (key, value) in pairs {
-        match key.as_str() {
-            "intention" => intention = parse_description(value, "intention")?,
-            "inputs" => inputs = parse_texts(value, "inputs")?,
-            "expected-derived" => expected_derived = parse_texts(value, "expected-derived")?,
-            "expected-output" => expected_output = Some(as_text(value, "expected-output")?),
-            other => return Err(unknown(other)),
-        }
-    }
-
-    if expected_derived.is_empty() && expected_output.is_none() {
-        return Err(invalid(
+    let mut fields = Fields::new(pairs);
+    let intention = fields.optional("intention", parse_description);
+    let inputs = fields.optional("inputs", parse_texts);
+    let expected_derived = fields.optional("expected-derived", parse_texts);
+    let expected_output = fields.optional("expected-output", as_text);
+    if !fields.has("expected-derived") && !fields.has("expected-output") {
+        fields.error(invalid(
             ErrorCode::FieldMissing,
             "a test needs 'expected-output', 'expected-derived', or both",
         ));
     }
-    Ok(Test {
+    fields.finish(Some(Test {
         intention,
-        inputs,
-        expected_derived,
+        inputs: inputs.unwrap_or_default(),
+        expected_derived: expected_derived.unwrap_or_default(),
         expected_output,
-    })
+    }))
 }
 
 /// Reads a module from the bytes of its document.
@@ -495,56 +444,49 @@ fn read_module(source: &str) -> Result<Module> {
             "field 'doctype' must be the first field",
         ));
     }
-    let doctype = required_text(pairs, "doctype")?;
-    let name = required_text(pairs, "name")?;
+    let mut fields = Fields::new(pairs);
+    let doctype = fields.required("doctype", as_text);
+    let name = fields.required("name", as_text);
+    let display_name = fields.optional("display-name", parse_description);
+    let intention = fields.optional("intention", parse_description);
+    let version = fields.optional("version", as_text);
+    let statics = fields.optional("static", |value, field| {
+        parse_items(value, field, "static", parse_static)
+    });
+    let inputs = fields.optional("inputs", |value, field| {
+        parse_items(value, field, "input", parse_input)
+    });
+    let output = fields.optional("output", |value, field| {
+        parse_output(as_pairs(value, field)?).map_err(|err| err.within("output"))
+    });
+    let selects = fields.optional("selects", |value, field| {
+        parse_items(value, field, "select", parse_select)
+    });
+    let structures = fields.optional("structures", |value, field| {
+        parse_items(value, field, "structure", parse_structure)
+    });
+    let derived = fields.optional("derived", |value, field| {
+        parse_items(value, field, "derived", parse_derived)
+    });
+    let tests = fields.optional("tests", |value, field| {
+        parse_items(value, field, "test", parse_test)
+    });
 
-    let mut display_name = None;
-    let mut intention = None;
-    let mut version = None;
-    let mut statics = Vec::new();
-    let mut inputs = Vec::new();
-    let mut output = None;
-    let mut selects = Vec::new();
-    let mut structures = Vec::new();
-    let mut derived = Vec::new();
-    let mut tests = Vec::new();
-
-    for (key, value) in pairs {
-        match key.as_str() {
-            "doctype" | "name" => {}
-            "display-name" => display_name = parse_description(value, "display-name")?,
-            "intention" => intention = parse_description(value, "intention")?,
-            "version" => version = Some(as_text(value, "version")?),
-            "static" => statics = parse_items(value, "static", "static", parse_static)?,
-            "inputs" => inputs = parse_items(value, "inputs", "input", parse_input)?,
-            "output" => {
-                let pairs = as_pairs(value, "output")?;
-                output = Some(parse_output(pairs).map_err(|err| err.within("output"))?);
-            }
-            "selects" => selects = parse_items(value, "selects", "select", parse_select)?,
-            "structures" => {
-                structures = parse_items(value, "structures", "structure", parse_structure)?
-            }
-            "derived" => derived = parse_items(value, "derived", "derived", parse_derived)?,
-            "tests" => tests = parse_items(value, "tests", "test", parse_test)?,
-            other => {
-                return Err(unknown(other));
-            }
-        }
-    }
-
-    Ok(Module {
+    let supported = doctype.as_deref().map_or(Ok(()), validate_doctype);
+    let module = fields.finish(doctype.zip(name).map(|(doctype, name)| Module {
         doctype,
         name,
         display_name,
         intention,
         version,
-        statics,
-        inputs,
+        statics: statics.unwrap_or_default(),
+        inputs: inputs.unwrap_or_default(),
         output,
-        selects,
-        structures,
-        derived,
-        tests,
-    })
+        selects: selects.unwrap_or_default(),
+        structures: structures.unwrap_or_default(),
+        derived: derived.unwrap_or_default(),
+        tests: tests.unwrap_or_default(),
+    }));
+    // the fields may be correct in the version that the module follows
+    module.or_else(|err| supported.and(Err(err)))
 }

@@ -93,6 +93,15 @@ pub(crate) fn constructor_names(formula: &str) -> Vec<String> {
     names
 }
 
+/// The names of the properties that a formula uses.
+pub(crate) fn property_names(formula: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    if let Ok(expr) = parse_formula(formula) {
+        collect_properties(&expr, &mut |name| names.push(name.to_string()));
+    }
+    names
+}
+
 fn collect_properties(expr: &Expr, found: &mut impl FnMut(&str)) {
     walk(expr, &mut |expr| {
         if let Expr::Property(name) = expr {

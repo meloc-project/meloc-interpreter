@@ -453,3 +453,78 @@ output:
         Some(RuntimeValue::Text("line1\nline2".to_string()))
     );
 }
+
+#[test]
+fn the_errors_of_all_the_inputs_are_numbered() {
+    let module = parse_module(
+        r#"doctype: meloc@0.1.0/module
+name: t
+inputs:
+  -
+    name: weight
+    type: number
+    rules:
+      max-value: 30
+  -
+    name: note
+    type: text?
+  -
+    name: country
+    type: text
+  -
+    name: tags
+    type: list(text)
+"#,
+    )
+    .unwrap();
+    let run = |provided: &[(&str, &str)]| {
+        let provided = (provided.iter())
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        execute_module(&module, &provided).unwrap_err()
+    };
+    let err = run(&[("weight", "40"), ("country", "5"), ("wieght", "1")]);
+    assert_eq!(
+        err.to_string(),
+        "4 errors:\n\n\
+         1. error[value/rule-not-met]: input 'weight': value is 40, but 'max-value' is 30\n\n\
+         2. error[input/type-mismatch]: input 'country': value '5' is type [number], but 'text' was expected\n\n\
+         3. error[input/missing]: input 'tags': it needs a value of type [list(text)], but none was provided\n\n\
+         4. error[input/unknown]: input 'wieght': the module does not declare it"
+    );
+    assert_eq!(err.all().count(), 4);
+    // a single error has no number
+    assert_eq!(
+        run(&[("weight", "1"), ("country", "\"ES\"")]).to_string(),
+        "error[input/missing]: input 'tags': it needs a value of type [list(text)], but none was provided"
+    );
+}
+
+#[test]
+fn the_errors_of_the_inputs_of_a_test_have_its_place() {
+    let module = parse_module(
+        r#"doctype: meloc@0.1.0/module
+name: t
+inputs:
+  -
+    name: a
+    type: number
+  -
+    name: b
+    type: number
+output:
+  type: number
+  formula: a.add(b)
+tests:
+  -
+    expected-output: 3
+"#,
+    )
+    .unwrap();
+    let err = meloc_core::validate_module(&module).unwrap_err();
+    let places: Vec<_> = err.all().map(|err| err.place.as_deref().unwrap()).collect();
+    assert_eq!(
+        places,
+        ["tests, item 1: input 'a'", "tests, item 1: input 'b'"]
+    );
+}

@@ -47,11 +47,13 @@ fn execute(module: &Module, provided: &BTreeMap<String, String>) -> Result<Execu
 
 /// Checks that the module passes its tests (spec §4.12).
 pub(crate) fn check_tests(module: &Module, statics: &BTreeMap<String, RuntimeValue>) -> Result<()> {
-    for (position, test) in module.tests.iter().enumerate() {
-        check_test(module, statics, test)
-            .map_err(|err| err.within(&item_place("tests", position)))?;
-    }
-    Ok(())
+    let errors = (module.tests.iter().enumerate())
+        .filter_map(|(position, test)| {
+            let err = check_test(module, statics, test).err()?;
+            Some(err.within(&item_place("tests", position)))
+        })
+        .collect();
+    MelocDiagnostic::join(errors)
 }
 
 fn check_test(
@@ -85,30 +87,37 @@ fn check_test(
         .within(place))
     };
 
+    let mut errors = Vec::new();
     for (name, expected) in &test.expected_derived {
         let place = format!("expected-derived '{name}'");
-        let Some(derived) = module.derived.iter().find(|d| d.name == *name) else {
-            return Err(MelocDiagnostic::new(
-                ErrorCode::TypeUnknownProperty,
-                "the module does not declare it",
-            )
-            .within(&place));
-        };
-        check(&place, &derived.type_expr, expected, &result.deriveds[name])?;
+        errors.extend(match module.derived.iter().find(|d| d.name == *name) {
+            Some(derived) => {
+                check(&place, &derived.type_expr, expected, &result.deriveds[name]).err()
+            }
+            None => Some(
+                MelocDiagnostic::new(
+                    ErrorCode::TypeUnknownProperty,
+                    "the module does not declare it",
+                )
+                .within(&place),
+            ),
+        });
     }
     if let Some(expected) = &test.expected_output {
-        let (Some(output), Some(actual)) = (&module.output, &result.output) else {
-            return Err(
+        errors.extend(match (&module.output, &result.output) {
+            (Some(output), Some(actual)) => {
+                check("expected-output", &output.type_expr, expected, actual).err()
+            }
+            _ => Some(
                 MelocDiagnostic::new(ErrorCode::FieldUnknown, "the module has no output")
                     .within("expected-output"),
-            );
-        };
-        check("expected-output", &output.type_expr, expected, actual)?;
+            ),
+        });
     }
-    Ok(())
+    MelocDiagnostic::join(errors)
 }
 
-fn structures_by_name(module: &Module) -> BTreeMap<String, Structure> {
+pub(crate) fn structures_by_name(module: &Module) -> BTreeMap<String, Structure> {
     module
         .structures
         .iter()
@@ -133,6 +142,54 @@ fn statics_scope<'a>(
     (env, ctx)
 }
 
+/// Reads the provided inputs. They do not depend on each other, so all their
+/// errors are reported at once.
+fn read_inputs(
+    module: &Module,
+    statics: &BTreeMap<String, RuntimeValue>,
+    provided: &BTreeMap<String, String>,
+    structures: &BTreeMap<String, Structure>,
+) -> Result<BTreeMap<String, RuntimeValue>> {
+    let mut resolved = BTreeMap::new();
+    let mut errors = Vec::new();
+    for input in &module.inputs {
+        let place = format!("input '{}'", input.name);
+        let value = match provided.get(&input.name) {
+            Some(raw) => parse_input_value(&input.type_expr, raw, module, statics, structures)
+                .map_err(|err| err.within(&place))
+                .and_then(|value| {
+                    input.rules.check(&place, &value, statics)?;
+                    Ok(value)
+                }),
+            None if is_optional_type(&input.type_expr) => Ok(RuntimeValue::None),
+            None => Err(MelocDiagnostic::new(
+                ErrorCode::InputMissing,
+                format!(
+                    "it needs a value of type [{}], but none was provided",
+                    input.type_expr
+                ),
+            )
+            .within(&place)),
+        };
+        match value {
+            Ok(value) => {
+                resolved.insert(input.name.clone(), value);
+            }
+            Err(err) => errors.push(err),
+        }
+    }
+    for key in provided.keys() {
+        if !module.inputs.iter().any(|i| i.name == *key) {
+            errors.push(
+                MelocDiagnostic::new(ErrorCode::InputUnknown, "the module does not declare it")
+                    .within(&format!("input '{key}'")),
+            );
+        }
+    }
+    MelocDiagnostic::join(errors)?;
+    Ok(resolved)
+}
+
 /// Calculates every property of a valid module, including the private ones.
 fn calculate(
     module: &Module,
@@ -141,37 +198,7 @@ fn calculate(
 ) -> Result<ExecutionResult> {
     let structures = structures_by_name(module);
 
-    let mut resolved: BTreeMap<String, RuntimeValue> = BTreeMap::new();
-
-    for input in &module.inputs {
-        if let Some(raw) = provided.get(&input.name) {
-            let value = parse_input_value(&input.type_expr, raw, module, &statics, &structures)
-                .map_err(|err| err.within(&format!("input '{}'", input.name)))?;
-            input
-                .rules
-                .check(&format!("input '{}'", input.name), &value, &statics)?;
-            resolved.insert(input.name.clone(), value);
-        } else if is_optional_type(&input.type_expr) {
-            resolved.insert(input.name.clone(), RuntimeValue::None);
-        } else {
-            return Err(MelocDiagnostic::new(
-                ErrorCode::InputMissing,
-                "it needs a value, but none was provided",
-            )
-            .within(&format!("input '{}'", input.name)));
-        }
-    }
-
-    // reject unknown provided inputs
-    for key in provided.keys() {
-        if !module.inputs.iter().any(|i| i.name == *key) {
-            return Err(MelocDiagnostic::new(
-                ErrorCode::InputUnknown,
-                "the module does not declare it",
-            )
-            .within(&format!("input '{key}'")));
-        }
-    }
+    let resolved = read_inputs(module, &statics, provided, &structures)?;
 
     // Each derived property can see inputs, statics and the deriveds that its
     // formula uses, which are evaluated first.

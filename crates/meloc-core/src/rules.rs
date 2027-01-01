@@ -178,9 +178,13 @@ impl Rules {
 
     /// Checks a value that already matches its type. Rules do not apply to `none`.
     pub(crate) fn check(&self, place: &str, value: &RuntimeValue, statics: &Statics) -> Result<()> {
+        self.check_value(value, statics)
+            .map_err(|err| err.within(place))
+    }
+
+    pub(crate) fn check_value(&self, value: &RuntimeValue, statics: &Statics) -> Result<()> {
         if self.pending.is_some() {
-            let rules = self.resolved(statics).map_err(|err| err.within(place))?;
-            return rules.check(place, value, statics);
+            return self.resolved(statics)?.check_value(value, statics);
         }
         let whole = |n: usize| BigRational::from_integer(n.into());
         let (subject, actual) = match value {
@@ -199,8 +203,7 @@ impl Rules {
                     "{subject} is {}, but '{rule}' is {expected}",
                     RuntimeValue::Number(actual.clone()).to_text()
                 ),
-            )
-            .within(place))
+            ))
         };
         if self.is_integer && !actual.is_integer() {
             return broken("is-integer", "yes".to_string());

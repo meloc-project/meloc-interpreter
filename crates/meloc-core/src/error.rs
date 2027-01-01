@@ -135,6 +135,8 @@ pub struct MelocDiagnostic {
     pub note: Option<String>,
     pub help: Option<String>,
     pub span: Option<Span>,
+    /// Errors that do not depend on this one, such as those of other inputs.
+    pub others: Vec<MelocDiagnostic>,
 }
 
 impl MelocDiagnostic {
@@ -146,11 +148,35 @@ impl MelocDiagnostic {
             note: None,
             help: None,
             span: None,
+            others: Vec::new(),
         }
+    }
+
+    /// Joins independent errors, so that all of them are reported at once.
+    pub(crate) fn join(errors: Vec<Self>) -> Result<()> {
+        let mut all = errors.into_iter().flat_map(|mut err| {
+            let others = std::mem::take(&mut err.others);
+            std::iter::once(err).chain(others)
+        });
+        match all.next() {
+            Some(mut first) => {
+                first.others = all.collect();
+                Err(first)
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// This error and the others that were found with it.
+    pub fn all(&self) -> impl Iterator<Item = &Self> {
+        std::iter::once(self).chain(&self.others)
     }
 
     /// Adds the element that contains the place of the error.
     pub fn within(mut self, outer: &str) -> Self {
+        self.others = (self.others.into_iter())
+            .map(|other| other.within(outer))
+            .collect();
         self.place = Some(match self.place {
             Some(inner) => format!("{outer}: {inner}"),
             None => outer.to_string(),
@@ -159,11 +185,12 @@ impl MelocDiagnostic {
     }
 
     /// Every error has a place: the module itself when there is none closer.
-    pub(crate) fn in_module(self) -> Self {
-        if self.place.is_some() {
-            return self;
-        }
-        self.within("module")
+    pub(crate) fn in_module(mut self) -> Self {
+        self.others = (self.others.into_iter())
+            .map(MelocDiagnostic::in_module)
+            .collect();
+        self.place.get_or_insert_with(|| "module".to_string());
+        self
     }
 
     pub fn with_note(mut self, note: impl Into<String>) -> Self {
@@ -183,7 +210,22 @@ impl MelocDiagnostic {
 }
 
 impl fmt::Display for MelocDiagnostic {
+    /// One error as it is, or several of them numbered.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.others.is_empty() {
+            return self.fmt_one(f);
+        }
+        write!(f, "{} errors:", 1 + self.others.len())?;
+        for (index, error) in self.all().enumerate() {
+            let text = fmt::from_fn(|f| error.fmt_one(f)).to_string();
+            write!(f, "\n\n{}. {}", index + 1, text.replace('\n', "\n   "))?;
+        }
+        Ok(())
+    }
+}
+
+impl MelocDiagnostic {
+    fn fmt_one(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "error[{}]: ", self.code)?;
         if let Some(place) = &self.place {
             write!(f, "{place}: ")?;

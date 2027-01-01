@@ -68,14 +68,24 @@ pub fn answer(request: &str) -> String {
     )
 }
 
-/// The whole error, and its parts for the pages that show it in another way.
+/// The whole error, and the parts of each one for the pages that show them in
+/// another way.
 fn describe_error(err: &MelocDiagnostic) -> String {
+    let errors: Vec<String> = err
+        .all()
+        .map(|err| {
+            format!(
+                "{{\"code\":{},\"place\":{},\"message\":{}}}",
+                json(err.code.as_str()),
+                json_or_null(err.place.as_deref()),
+                json(&err.message)
+            )
+        })
+        .collect();
     format!(
-        "\"error\":{},\"code\":{},\"place\":{},\"message\":{}",
+        "\"error\":{},\"errors\":[{}]",
         json(&err.to_string()),
-        json(err.code.as_str()),
-        json_or_null(err.place.as_deref()),
-        json(&err.message)
+        errors.join(",")
     )
 }
 
