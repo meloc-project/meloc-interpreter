@@ -42,6 +42,13 @@ fn formulas_have_up_to_100_levels() {
     }
 }
 
+/// Inferring the types of a comparison twice doubled the time at each level.
+#[test]
+fn nested_comparisons_are_not_slow() {
+    let formula = around("(if ", "1", " > 0 then 1 else 2)", 30);
+    assert_eq!(run("number", &formula).unwrap(), "1");
+}
+
 #[test]
 fn types_have_up_to_100_levels() {
     let list = |n| format!("{}?", around("list(", "number", ")", n));

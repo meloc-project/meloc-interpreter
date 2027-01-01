@@ -6,6 +6,7 @@ use num_rational::BigRational;
 use unicode_normalization::{UnicodeNormalization, is_nfc};
 use unicode_segmentation::UnicodeSegmentation;
 
+use super::alphabet::Place;
 use super::evaluator::{
     EvalContext, as_assertion, eval, eval_arg, eval_optional_arg, parse_rational, rat, values_equal,
 };
@@ -274,6 +275,10 @@ pub(crate) fn call_method(
                 s.starts_with(&a) && Characters::of(s).starts_at(a.len()),
             ))
         }
+        (RuntimeValue::Text(s), "comes-before") => {
+            let a = as_text(&eval_arg(args, "text", 0, ctx)?)?;
+            Ok(RuntimeValue::Assertion(Place::of(s) < Place::of(&a)))
+        }
         (RuntimeValue::Text(s), "add") => {
             let a = eval_arg(args, "text", 0, ctx)?;
             match a {
@@ -373,7 +378,7 @@ pub(crate) fn call_method(
             for item in items {
                 let mut item_ctx = ctx.clone();
                 item_ctx.outer_it = item_ctx.it.replace(item.clone());
-                keyed.push((as_number(&eval(key, &item_ctx)?)?, item.clone()));
+                keyed.push((SortKey::of(&eval(key, &item_ctx)?)?, item.clone()));
             }
             // both sorts are stable: ties keep their order
             if name == "sort-ascending" {
@@ -871,6 +876,23 @@ fn as_number(v: &RuntimeValue) -> Result<BigRational> {
             ErrorCode::TypeMismatch,
             "expected a number",
         )),
+    }
+}
+
+/// What a list is sorted by. The type of the it expression ensures that all the
+/// keys of a list are of the same kind.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum SortKey {
+    Number(BigRational),
+    Text(Place),
+}
+
+impl SortKey {
+    fn of(value: &RuntimeValue) -> Result<Self> {
+        match value {
+            RuntimeValue::Text(text) => Ok(Self::Text(Place::of(text))),
+            _ => as_number(value).map(Self::Number),
+        }
     }
 }
 

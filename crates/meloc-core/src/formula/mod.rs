@@ -1,5 +1,6 @@
 //! Meloc formula language: lexer, parser, evaluator, native properties and functions.
 
+pub(crate) mod alphabet;
 pub mod evaluator;
 pub mod lexer;
 pub mod native;

@@ -422,8 +422,25 @@ fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
                     expect(&Type::Assertion, right, "a logic operation", env)?;
                 }
                 BinOp::Gt | BinOp::Gte | BinOp::Lt | BinOp::Lte => {
-                    expect(&Type::Number, left, "a comparison", env)?;
-                    expect(&Type::Number, right, "a comparison", env)?;
+                    // each side is only inferred once: it can have more comparisons
+                    let check =
+                        |found, side| expect_found(&Type::Number, found, side, "a comparison", env);
+                    let left_type = infer(left, env)?;
+                    if !is_text(&left_type) {
+                        check(&left_type, left)?;
+                    }
+                    let right_type = infer(right, env)?;
+                    if is_text(&left_type) && is_text(&right_type) {
+                        return invalid(
+                            ErrorCode::TypeMismatch,
+                            format!(
+                                "a comparison expects [number], but found [{left_type}]; to know \
+                                 which text goes first in alphabetical order, use 'comes-before'"
+                            ),
+                        );
+                    }
+                    check(&left_type, left)?;
+                    check(&right_type, right)?;
                 }
             }
             if !matches!(op, BinOp::And | BinOp::Or) {
@@ -462,20 +479,37 @@ fn comparable(left: Type, right: Type, env: &TypeEnv) -> Result<()> {
 }
 
 fn expect(expected: &Type, expr: &Expr, place: &str, env: &TypeEnv) -> Result<()> {
-    let actual = infer(expr, env)?;
-    if expected.accepts(&actual) {
+    expect_found(expected, &infer(expr, env)?, expr, place, env)
+}
+
+/// Like `expect`, when the type of the expression is already known.
+fn expect_found(
+    expected: &Type,
+    actual: &Type,
+    expr: &Expr,
+    place: &str,
+    env: &TypeEnv,
+) -> Result<()> {
+    if expected.accepts(actual) {
         return Ok(());
     }
-    let hint = match &actual {
+    let hint = match actual {
         Type::Optional(inner) if expected.accepts(inner) => {
             condition_hint(expr, expected, env).unwrap_or_else(|| presence_hint(expr, env))
         }
         _ => String::new(),
     };
     invalid(
-        expected.error_code(&actual),
+        expected.error_code(actual),
         format!("{place} expects [{expected}], but found [{actual}]{hint}"),
     )
+}
+
+fn is_text(found: &Type) -> bool {
+    match found {
+        Type::Optional(inner) => **inner == Type::Text,
+        _ => *found == Type::Text,
+    }
 }
 
 /// Comparing a property with itself always gives the same result. It is easy
@@ -871,7 +905,17 @@ fn it_call(
         };
     }
     if matches!(name, "sort-ascending" | "sort-descending") {
-        expect(&Type::Number, body, what, &it_env)?;
+        match infer(body, &it_env)? {
+            Type::Number | Type::Text => {}
+            actual if is_text(&actual) => expect(&Type::Text, body, what, &it_env)?,
+            actual if Type::Number.error_code(&actual) == ErrorCode::TypeMismatch => {
+                return invalid(
+                    ErrorCode::TypeMismatch,
+                    format!("{what} expects [number] or [text], but found [{actual}]"),
+                );
+            }
+            _ => expect(&Type::Number, body, what, &it_env)?,
+        }
         return Ok(Type::parse_generic(result, &item));
     }
     expect(&Type::Assertion, body, what, &it_env)?;

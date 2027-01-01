@@ -105,6 +105,16 @@ fn valid_formulas() {
             "list(3, 9, 2).sort-descending(it)",
             "list(9, 3, 2)",
         ),
+        (
+            "list(text)",
+            r#"list("b", "c", "a").sort-ascending(it)"#,
+            r#"list("a", "b", "c")"#,
+        ),
+        (
+            "text",
+            "lines.sort-descending(it.code).transform(it.code).as-text",
+            "\"DCBA\"",
+        ),
         // ties keep their order in both directions
         (
             "text",
@@ -178,9 +188,14 @@ fn invalid_formulas_are_rejected_during_validation() {
         ("assertion", r#"list(1).contains("a")"#, "type/mismatch"),
         ("assertion", "list(1).contains(none)", "type/mismatch"),
         (
-            "list(text)",
-            r#"list("b", "a").sort-ascending(it)"#,
+            "list(assertion)",
+            "list(yes, no).sort-ascending(it)",
             "type/mismatch",
+        ),
+        (
+            "list(text?)",
+            r#"list("b", none).sort-ascending(it)"#,
+            "type/possibly-none",
         ),
         (
             "list(number?)",

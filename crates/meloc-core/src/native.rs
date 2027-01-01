@@ -255,6 +255,14 @@ pub const NATIVES: &[NativeDef] = &[
     // text: functions
     NativeDef {
         type_name: TEXT,
+        name: "comes-before",
+        kind: NativeKind::Function,
+        signature: "text.comes-before(text: text) → assertion",
+        summary: "Assertion: goes before the given text in alphabetical order.",
+        example: "\"ana\".comes-before(\"bea\")",
+    },
+    NativeDef {
+        type_name: TEXT,
         name: "contains",
         kind: NativeKind::Function,
         signature: "text.contains(text: text) → assertion",
@@ -444,7 +452,7 @@ pub const NATIVES: &[NativeDef] = &[
         name: "sort-ascending",
         kind: NativeKind::Function,
         signature: "list.sort-ascending(it expression) → list(T)",
-        summary: "Copy sorted by a number, lowest first; ties keep their order.",
+        summary: "Copy sorted by a number, lowest first, or by a text, from A to Z; ties keep their order.",
         example: "list(3, 9, 2).sort-ascending(it)",
     },
     NativeDef {
@@ -452,7 +460,7 @@ pub const NATIVES: &[NativeDef] = &[
         name: "sort-descending",
         kind: NativeKind::Function,
         signature: "list.sort-descending(it expression) → list(T)",
-        summary: "Copy sorted by a number, highest first; ties keep their order.",
+        summary: "Copy sorted by a number, highest first, or by a text, from Z to A; ties keep their order.",
         example: "list(3, 9, 2).sort-descending(it)",
     },
     NativeDef {
