@@ -226,6 +226,165 @@ inputs:
 }
 
 #[test]
+fn unused_properties() {
+    // `shown` is open, the rules of `checked` can reject the inputs, and the
+    // ones of `price` use `limit`; a test is not a use
+    let found = errors(
+        r#"name: t
+inputs:
+  -
+    name: price
+    type: number
+    rules:
+      max-value: limit
+  -
+    name: cost
+    type: number
+  -
+    name: kind
+    type: customer?
+  -
+    name: weight
+    type: number
+  -
+    name: note
+    type: text?
+static:
+  -
+    name: limit
+    type: number
+    value: half.multiply(2)
+  -
+    name: half
+    type: number
+    value: 50
+  -
+    name: old-limit
+    type: number
+    value: 40
+derived:
+  -
+    name: shown
+    access: open
+    type: number
+    formula: price.add(1)
+  -
+    name: checked
+    type: number
+    rules:
+      min-value: 0
+    formula: price.subtract(cost)
+  -
+    name: discount
+    type: number
+    result-by-option:
+      property: kind
+      results:
+        none: 0
+        member: 5
+  -
+    name: heavy
+    type: assertion
+    formula: weight > 10
+output:
+  type: number
+  formula: price.subtract(discount)
+selects:
+  -
+    name: customer
+    options:
+      - member
+tests:
+  -
+    inputs:
+      price: old-limit
+      cost: 1
+      weight: 11
+    expected-derived:
+      heavy: no
+"#,
+    );
+    // `weight` is only a consequence of `heavy`, and the test fails later
+    assert_eq!(
+        found,
+        [
+            "declaration/unused input 'note'",
+            "declaration/unused static 'old-limit'",
+            "declaration/unused derived 'heavy'",
+        ]
+    );
+}
+
+#[test]
+fn unused_types() {
+    // `line` is built, `address` is a property of `person`, and `size` is read;
+    // `node` only uses itself, and `box` is a property and a structure
+    let found = errors(
+        r#"name: t
+inputs:
+  -
+    name: who
+    type: list(person?)
+  -
+    name: box
+    type: number
+output:
+  type: number
+  formula: if size.big = size.small then line(x: 1).x else who.count.add(box)
+selects:
+  -
+    name: size
+    options:
+      - big
+      - small
+  -
+    name: color
+    options:
+      - red
+structures:
+  -
+    name: person
+    properties:
+      -
+        name: home
+        type: address?
+  -
+    name: address
+    properties:
+      -
+        name: city
+        type: text
+  -
+    name: line
+    properties:
+      -
+        name: x
+        type: number
+  -
+    name: node
+    properties:
+      -
+        name: next
+        type: node?
+  -
+    name: box
+    properties:
+      -
+        name: x
+        type: number
+"#,
+    );
+    assert_eq!(
+        found,
+        [
+            "declaration/unused select 'color'",
+            "declaration/unused structure 'node'",
+            "declaration/unused structure 'box'",
+        ]
+    );
+}
+
+#[test]
 fn tests_of_the_module() {
     let found = errors(
         r#"name: t

@@ -474,6 +474,9 @@ inputs:
   -
     name: tags
     type: list(text)
+output:
+  type: assertion
+  formula: weight > 0 and note = some and country = some and tags = some
 "#,
     )
     .unwrap();

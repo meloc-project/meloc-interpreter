@@ -12,6 +12,16 @@ static:
     intention: The discount of big orders.
     type: number
     value: 0.1
+  -
+    name: main-color
+    access: open
+    type: color
+    value: color.red
+  -
+    name: first-line
+    access: open
+    type: line
+    value: line(amount: 1)
 inputs:
   -
     name: total
@@ -30,6 +40,7 @@ derived:
     formula: if total > 100 then total.multiply(rate) else 0
   -
     name: notes
+    access: open
     type: list(text)?
     formula: if note = some then list(note) else none
 output:
@@ -231,7 +242,7 @@ fn a_module_that_fails_its_tests_is_not_executed() {
 fn a_module_without_output_can_only_check_derived_properties() {
     let source = |checked: &str| {
         format!(
-            "doctype: meloc@0.1.0/module\nname: t\nderived:\n  -\n    name: a\n    type: number\n    formula: 5\ntests:\n  -\n{checked}"
+            "doctype: meloc@0.1.0/module\nname: t\nderived:\n  -\n    name: a\n    access: open\n    type: number\n    formula: 5\ntests:\n  -\n{checked}"
         )
     };
     let run = |checked: &str| validate_module(&parse_module(&source(checked)).unwrap());

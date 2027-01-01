@@ -22,7 +22,7 @@ static:
         value: "hello"
 output:
     type: number
-    formula: base
+    formula: base.add(greeting.count)
 "#,
     );
     assert_eq!(m.statics.len(), 2);

@@ -29,14 +29,17 @@ structures:
 static:
   -
     name: prices
+    access: open
     type: list(price)
     value: list(price(code: "a", amount: 10), price(code: "b", amount: 3))
   -
     name: cart
+    access: open
     type: list(line)
     value: list(line(code: "b", units: 2), line(code: "a", units: 1))
   -
     name: gifts
+    access: open
     type: list(line?)
     value: list(line(code: "a", units: 5), none)
 output:

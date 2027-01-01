@@ -137,6 +137,7 @@ name: t
 static:
   -
     name: base
+    access: open
     type: number
     rules:
       max-value: 10
@@ -193,36 +194,44 @@ name: t
 static:
   -
     name: early
+    access: open
     type: number
     rules:
       max-value: limit
     value: percent(value: 40).value
   -
     name: limit
+    access: open
     type: number
     value: base.multiply(2)
   -
     name: base
+    access: open
     type: number
     value: 25
   -
     name: size
+    access: open
     type: number
     value: 3
   -
     name: strict
+    access: open
     type: assertion
     value: yes
   -
     name: zero
+    access: open
     type: number
     value: 0
   -
     name: word
+    access: open
     type: text
     value: "a"
   -
     name: nothing
+    access: open
     type: number?
     value: none
 structures:

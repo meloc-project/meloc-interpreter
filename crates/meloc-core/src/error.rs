@@ -76,6 +76,7 @@ error_codes! {
     DeclarationIncompatibleRules = "declaration/incompatible-rules",
     DeclarationCircularDependency = "declaration/circular-dependency",
     DeclarationEndlessStructure = "declaration/endless-structure",
+    DeclarationUnused = "declaration/unused",
     SyntaxUnexpectedEnd = "syntax/unexpected-end",
     SyntaxUnexpectedToken = "syntax/unexpected-token",
     SyntaxUnterminatedText = "syntax/unterminated-text",

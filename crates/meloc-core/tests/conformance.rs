@@ -82,7 +82,9 @@ fn the_specification_version_is_exposed() {
 #[test]
 fn execution_errors_say_where_and_why() {
     let property = |field: &str, key: &str| {
-        format!("{field}:\n  -\n    name: a\n    type: number\n    {key}: 1.divide(0)\n")
+        format!(
+            "{field}:\n  -\n    name: a\n    access: open\n    type: number\n    {key}: 1.divide(0)\n"
+        )
     };
     for (body, place) in [
         (property("static", "value"), "static 'a'"),
@@ -113,13 +115,14 @@ fn other_errors_say_where() {
     );
 
     let module = parse_module(
-        "doctype: meloc@0.1.0/module\nname: t\ninputs:\n  -\n    name: a\n    type: number\n",
+        "doctype: meloc@0.1.0/module\nname: t\ninputs:\n  -\n    name: a\n    type: number\noutput:\n  type: number\n  formula: a\n",
     )
     .unwrap();
     for value in ["\"x\"", "1.divide(0)", "1.add("] {
         let provided = BTreeMap::from([("a".to_string(), value.to_string())]);
         let err = execute_module(&module, &provided).unwrap_err();
         assert!(err.to_string().contains("input 'a': "), "{err}");
+        assert!(err.code.as_str().starts_with("input/"), "{err}");
     }
 }
 
@@ -137,7 +140,7 @@ fn structure_properties_have_no_access() {
 fn structures_cannot_require_themselves() {
     let module = |a: &str, b: &str| {
         run(&format!(
-            "structures:\n  -\n    name: a\n    {}  -\n    name: b\n    {}",
+            "inputs:\n  -\n    name: first\n    type: a?\n  -\n    name: second\n    type: b?\noutput:\n  type: assertion\n  formula: first = some or second = some\nstructures:\n  -\n    name: a\n    {}  -\n    name: b\n    {}",
             structure(&[("x", a)]),
             structure(&[("y", b)])
         ))
@@ -323,7 +326,7 @@ fn characters_are_what_a_person_sees() {
         let written = if text == "n\u{303}" { "ñ" } else { text };
         assert_eq!(list, format!("list({written}, b)"));
         run(&format!(
-            "static:\n  -\n    name: a\n    type: text\n    value: \"{text}\"\n    rules:\n      count: 1\n"
+            "static:\n  -\n    name: a\n    access: open\n    type: text\n    value: \"{text}\"\n    rules:\n      count: 1\n"
         ))
         .unwrap();
     }

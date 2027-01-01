@@ -84,6 +84,8 @@ fn many_values_are_shared_and_not_copied() {
         };
         source += &format!("  -\n    name: v{i}\n    type: s{i}\n    formula: s{i}(p: {value})\n");
     }
+    source +=
+        "  -\n    name: last\n    access: open\n    type: assertion\n    formula: v999 = some\n";
     source += "output:\n  type: number\n  formula: many.transform(it.add(1)).sum\n";
     let module = meloc_core::parse_module(&source).unwrap();
     let result = meloc_core::execute_module(&module, &Default::default()).unwrap();

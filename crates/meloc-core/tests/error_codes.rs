@@ -299,6 +299,17 @@ structures:
         &[],
     ),
     (
+        "declaration/unused",
+        r#"doctype: meloc@0.1.0/module
+name: t
+inputs:
+  -
+    name: age
+    type: number?
+"#,
+        &[],
+    ),
+    (
         "syntax/unexpected-end",
         r#"doctype: meloc@0.1.0/module
 name: t
@@ -599,6 +610,9 @@ inputs:
     type: number
     rules:
       min-value: 0
+output:
+  type: number
+  formula: age
 "#,
         &[],
     ),
@@ -612,6 +626,9 @@ inputs:
     type: number
     rules:
       min-value: 0
+output:
+  type: number
+  formula: age
 "#,
         &[("age", r#"5"#), ("agee", r#"5"#)],
     ),
@@ -625,6 +642,9 @@ inputs:
     type: number
     rules:
       min-value: 0
+output:
+  type: number
+  formula: age
 "#,
         &[("age", r#"5.add("#)],
     ),
@@ -638,6 +658,9 @@ inputs:
     type: number
     rules:
       min-value: 0
+output:
+  type: number
+  formula: age
 "#,
         &[("age", r#""five""#)],
     ),
@@ -651,6 +674,9 @@ inputs:
     type: number
     rules:
       min-value: 0
+output:
+  type: number
+  formula: age
 "#,
         &[("age", r#"-1"#)],
     ),

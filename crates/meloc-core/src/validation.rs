@@ -8,7 +8,7 @@ use crate::formula::order::{
 use crate::formula::parser::{MAX_LEVELS, too_deep};
 use crate::formula::types::{Type, TypeEnv, formula_type, possibly_none_note};
 use crate::formula::{EvalContext, evaluate_formula};
-use crate::model::{Calculation, Derived, Module, ResultByOption, Select, Static};
+use crate::model::{Calculation, Derived, Module, ResultByOption, Select, Static, StaticAccess};
 use crate::rules::Rules;
 use crate::value::RuntimeValue;
 use std::collections::{BTreeMap, BTreeSet};
@@ -285,7 +285,67 @@ fn validate(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
     validate_doctype(&module.doctype)?;
     check_declarations(module)?;
     check_formulas(module)?;
-    resolve_statics(module)
+    let statics = resolve_statics(module)?;
+    check_unused(module)?;
+    Ok(statics)
+}
+
+/// Checks that the module uses everything it declares (spec §7.1). Open
+/// properties are for others, and uses in tests do not count. The rules of a
+/// derived property can reject the inputs, so one that has them is used.
+fn check_unused(module: &Module) -> Result<()> {
+    let formulas: Vec<&str> = (module.statics.iter().map(|p| p.value.as_str()))
+        .chain((module.derived.iter()).flat_map(|p| p.calculation.formulas()))
+        .chain(module.output.iter().map(|p| p.formula.as_str()))
+        .collect();
+    let mut used: BTreeSet<String> = formulas.iter().flat_map(|f| property_names(f)).collect();
+    let rules = (module.statics.iter().map(|p| &p.rules))
+        .chain(rules_with_place(module).map(|(_, rules)| rules));
+    used.extend(rules.flat_map(Rules::static_names).map(str::to_string));
+
+    // the name of a select is read like the one of a property
+    let selects = module.selects.iter().map(|s| &s.name);
+    let mut used_types: BTreeSet<String> = selects.filter(|n| used.contains(*n)).cloned().collect();
+    used_types.extend(formulas.iter().flat_map(|f| constructor_names(f)));
+    let types = (module.inputs.iter().map(|p| &p.type_expr))
+        .chain(module.statics.iter().map(|p| &p.type_expr))
+        .chain(module.derived.iter().map(|p| &p.type_expr))
+        .chain(module.output.iter().map(|p| &p.type_expr));
+    used_types.extend(types.flat_map(|t| type_names(t)).map(str::to_string));
+    for structure in &module.structures {
+        let names = (structure.properties.iter()).flat_map(|p| type_names(&p.type_expr));
+        // a structure that only uses itself is not used
+        used_types.extend(names.filter(|n| *n != structure.name).map(str::to_string));
+    }
+
+    let open = StaticAccess::Open;
+    let inputs = module.inputs.iter().map(|p| ("input", &p.name));
+    let statics = (module.statics.iter().filter(|p| p.access != open)).map(|p| ("static", &p.name));
+    let deriveds = (module.derived.iter())
+        .filter(|p| p.access != open && p.rules == Rules::default())
+        .map(|p| ("derived", &p.name));
+    let selects = module.selects.iter().map(|s| ("select", &s.name));
+    let structures = module.structures.iter().map(|s| ("structure", &s.name));
+    let properties = (inputs.chain(statics).chain(deriveds)).filter(|(_, n)| !used.contains(*n));
+    let types = (selects.chain(structures)).filter(|(_, n)| !used_types.contains(*n));
+    let errors = (properties.chain(types))
+        .map(|(kind, name)| {
+            let message = match kind {
+                "static" | "derived" => "nothing in the module uses it, and it is not open",
+                _ => "nothing in the module uses it",
+            };
+            MelocDiagnostic::new(ErrorCode::DeclarationUnused, message)
+                .within(&format!("{kind} '{name}'"))
+        })
+        .collect();
+    MelocDiagnostic::join(errors)
+}
+
+/// The names that a type expression has, including those of the native types.
+fn type_names(type_expr: &str) -> impl Iterator<Item = &str> {
+    type_expr
+        .split(['(', ')', '?', ' '])
+        .filter(|name| !name.is_empty())
 }
 
 /// Checks a name and adds it to those of its scope.

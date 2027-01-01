@@ -36,6 +36,7 @@ structures:
 static:
   -
     name: lines
+    access: open
     type: list(line)
     value:
       > list(
@@ -43,12 +44,19 @@ static:
       > )
   -
     name: nothing
+    access: open
     type: text?
     value: none
   -
     name: board
+    access: open
     type: list(player?)
     value: repeated-list(none, 3)
+  -
+    name: start
+    access: open
+    type: progress
+    value: progress(total: 0)
 output:
   type: "#;
 

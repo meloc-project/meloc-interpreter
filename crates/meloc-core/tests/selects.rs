@@ -1,6 +1,6 @@
 //! Selects: named enumerations (spec §4.9).
 
-use meloc_core::{MelocDiagnostic, execute_module, parse_module, validate_module};
+use meloc_core::{ErrorCode, MelocDiagnostic, execute_module, parse_module, validate_module};
 use std::collections::BTreeMap;
 
 const PLAYER: &str = r#"doctype: meloc@0.1.0/module
@@ -35,12 +35,25 @@ static:
     value: player.x
   -
     name: board
+    access: open
     type: list(player?)
     value: list(player.x, none, player.o, player.x)
   -
     name: opening
+    access: open
     type: move
     value: move(by: player.o)
+  -
+    name: paint
+    access: open
+    type: color
+    value: color.red
+derived:
+  -
+    name: is-known
+    access: open
+    type: assertion
+    formula: current = some
 "#;
 
 fn run(type_expr: &str, formula: &str, current: Option<&str>) -> Result<String, MelocDiagnostic> {
@@ -152,7 +165,8 @@ fn incorrect_declarations_are_rejected() {
             "doctype: meloc@0.1.0/module\nname: t\nselects:\n{selects}{rest}"
         ))
         .and_then(|module| validate_module(&module))
-        .is_ok()
+        // what nothing uses is only found when the rest is correct
+        .map_or_else(|err| err.code == ErrorCode::DeclarationUnused, |()| true)
     };
     let select = |name: &str, option: &str| {
         format!("  -\n    name: {name}\n    options:\n      - {option}\n")
@@ -231,6 +245,7 @@ selects:
 derived:
   -
     name: result
+    access: open
     type: text
     result-by-option:
       property: a

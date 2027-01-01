@@ -162,6 +162,7 @@ derived:
     formula: if a then 1 else 2
   -
     name: double
+    access: open
     type: number
     formula: base.multiply(2)
   -

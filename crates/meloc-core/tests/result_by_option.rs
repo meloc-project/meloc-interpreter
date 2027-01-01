@@ -31,6 +31,7 @@ inputs:
 static:
   -
     name: order-one
+    access: open
     type: order
     value: order(kind: customer.member)
 derived:
@@ -40,15 +41,17 @@ derived:
 {fields}
   -
     name: later
+    access: open
     type: number
     formula: amount.add(1)
   -
     name: other
+    access: open
     type: customer
     formula: if amount > 100 then customer.member else customer.regular
 output:
   type: text
-  formula: "done"
+  formula: if kind = some then "done" else "none"
 "#
     );
     let inputs: BTreeMap<String, String> = [("amount", "200")]

@@ -182,25 +182,6 @@ output:
 }
 
 #[test]
-fn unused_structure_is_valid() {
-    let src = r#"doctype: meloc@0.1.0/module
-name: t
-structures:
-  -
-    name: person
-    properties:
-      -
-        name: name
-        type: text
-output:
-    type: number
-    formula: 1
-"#;
-    let m = parse_module(src).unwrap();
-    validate_module(&m).unwrap();
-}
-
-#[test]
 fn structure_used_in_input() {
     let m = parse_module(PERSON_MODULE).unwrap();
     validate_module(&m).unwrap();

@@ -37,8 +37,9 @@ static:
 derived:
   -
     name: c
-{field}    type: number
-    formula: b
+{field}    access: open
+    type: number
+    formula: if a = some then b else 0
 structures:
   -
     name: point
@@ -46,6 +47,9 @@ structures:
       -
         name: x
     {field}        type: number
+output:
+  type: point
+  formula: point(x: 1)
 "#
         )
     };
@@ -183,17 +187,16 @@ output:
 }
 
 #[test]
-fn structures_can_be_used_anywhere_or_not_at_all() {
+fn structures_can_be_used_anywhere() {
     let source = |type_expr: &str, formula: &str| {
         format!(
-            "doctype: meloc@0.1.0/module\nname: t\nderived:\n  -\n    name: a\n    type: {type_expr}\n    formula: {formula}\nstructures:\n  -\n    name: point\n    properties:\n      -\n        name: x\n        type: number\n"
+            "doctype: meloc@0.1.0/module\nname: t\nderived:\n  -\n    name: a\n    access: open\n    type: {type_expr}\n    formula: {formula}\nstructures:\n  -\n    name: point\n    properties:\n      -\n        name: x\n        type: number\n"
         )
     };
     for (type_expr, formula) in [
         ("point", "point(x: 1)"),
         ("number", "point(x: 1).x"),
         ("point?", "none"),
-        ("number", "1"),
     ] {
         validate_module(&parse_module(&source(type_expr, formula)).unwrap())
             .unwrap_or_else(|err| panic!("{formula}: {err}"));

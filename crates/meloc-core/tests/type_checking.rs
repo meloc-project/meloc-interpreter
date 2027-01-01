@@ -27,42 +27,52 @@ structures:
 static:
   -
     name: title
+    access: open
     type: text
     value: "Title"
   -
     name: name
+    access: open
     type: text?
     value: "Ada"
   -
     name: missing
+    access: open
     type: text?
     value: none
   -
     name: is-active
+    access: open
     type: assertion
     value: yes
   -
     name: numbers
+    access: open
     type: list(number)
     value: list(1, 2, 3)
   -
     name: names
+    access: open
     type: list(text?)
     value: list("Ada", none, "Leo")
   -
     name: full
+    access: open
     type: list(number?)
     value: list(1, 2)
   -
     name: board
+    access: open
     type: list(text?)
     value: repeated-list(none, 9)
   -
     name: author
+    access: open
     type: person
     value: person(name: "Ada", nick: none)
   -
     name: origin
+    access: open
     type: point
     value: point(x: 3, y: 4)
 "#;
@@ -585,18 +595,22 @@ structures:
 static:
   -
     name: pen
+    access: open
     type: item
     value: item(name: "Pen", note: "blue", owner: owner(phone: "555"))
   -
     name: gift
+    access: open
     type: item?
     value: item(name: "Cap")
   -
     name: items
+    access: open
     type: list(item)
     value: list(pen, item(name: "Cap"))
   -
     name: gifts
+    access: open
     type: list(item?)
     value: list(pen, none, item(name: "Cap"))
 
@@ -699,7 +713,7 @@ fn other_checks_of_structures_do_not_narrow() {
 fn errors_suggest_the_condition_that_narrows_the_type() {
     let check = |type_expr: &str, formula: &str| {
         let source = format!(
-            "doctype: meloc@0.1.0/module\nname: t\ninputs:\n  -\n    name: title\n    type: text?\n  -\n    name: other\n    type: text?\noutput:\n  type: {type_expr}\n  formula: {formula}\n"
+            "doctype: meloc@0.1.0/module\nname: t\ninputs:\n  -\n    name: title\n    type: text?\n  -\n    name: other\n    type: text?\nderived:\n  -\n    name: both\n    access: open\n    type: assertion\n    formula: title = some and other = some\noutput:\n  type: {type_expr}\n  formula: {formula}\n"
         );
         validate_module(&parse_module(&source).unwrap()).map_err(|err| err.to_string())
     };

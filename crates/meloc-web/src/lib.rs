@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn answers_with_the_inputs_of_the_first_test() {
-        let module = "doctype: meloc@0.1.0/module\nname: t\ninputs:\n  -\n    name: who\n    type: text\n  -\n    name: age\n    type: number\n  -\n    name: note\n    type: text?\noutput:\n  type: text\n  formula: who\ntests:\n  -\n    inputs:\n      who: \"A \\\"b\\\"\"\n      age: 3.50\n    expected-output: \"A \\\"b\\\"\"\n  -\n    inputs:\n      who: \"C\"\n      age: 4\n    expected-output: \"C\"\n";
+        let module = "doctype: meloc@0.1.0/module\nname: t\ninputs:\n  -\n    name: who\n    type: text\n  -\n    name: age\n    type: number\n  -\n    name: note\n    type: text?\noutput:\n  type: text\n  formula: if age > 0 or note = some then who else \"-\"\ntests:\n  -\n    inputs:\n      who: \"A \\\"b\\\"\"\n      age: 3.50\n    expected-output: \"A \\\"b\\\"\"\n  -\n    inputs:\n      who: \"C\"\n      age: 4\n    expected-output: \"C\"\n";
         // also when the values of the request are missing
         let result = answer(module);
         assert!(result.contains("input/missing"), "{result}");

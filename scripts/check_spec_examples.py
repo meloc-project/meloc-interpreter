@@ -20,6 +20,15 @@ ROOT = Path(__file__).resolve().parent.parent
 # A text that only appears in one example, and the module that contains it.
 # `<example>` is replaced with the example, with the same indentation.
 TEMPLATES = {
+    "circle: Circle ⭕": """
+<example>
+output:
+  type: assertion
+  formula: symbol.cross = symbol.circle
+tests:
+  -
+    expected-output: no
+""",
     "name: birth-year": """
 <example>
 output:
@@ -367,6 +376,17 @@ structures:
       -
         name: age
         type: number
+static:
+  -
+    name: some-symbol
+    access: open
+    type: symbol
+    value: symbol.cross
+  -
+    name: someone
+    access: open
+    type: person
+    value: person(name: "Ada", age: 36)
 """
 
 # Formulas that the specification rejects, and the code of their error.
@@ -396,12 +416,26 @@ def complete(example):
     return module, used
 
 
+def open_all(module):
+    """Opens the static and derived properties: nothing uses some of them when
+    the example is only a part of a module."""
+    return re.sub(
+        r"(?m)^(?:static|derived):\n(?:[ ].*\n|\n)*",
+        lambda field: re.sub(
+            r"(?m)^( *)name: .*\n(?!\1access:)", r"\g<0>\1access: open\n", field[0]
+        ),
+        module,
+    )
+
+
 def run(meloc, folder, module):
     """Executes a module, with the first fields when it does not have them."""
     if not re.search(r"(?m)^name:", module):
         module = re.sub(r"\A(doctype:.*\n)?", lambda m: (m[1] or "") + "name: example\n", module)
     if not module.startswith("doctype:"):
         module = "doctype: meloc@0.1.0/module\n" + module
+    if not re.search(r"(?m)^output:", module):
+        module = open_all(module)
     name = re.search(r"(?m)^name: (.*)$", module)[1]
     path = Path(folder, f"{name}.meloc")
     path.write_text(module, encoding="utf-8")
