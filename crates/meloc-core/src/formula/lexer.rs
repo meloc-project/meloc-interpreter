@@ -78,6 +78,13 @@ pub(crate) fn tokenize(source: &str) -> Result<Vec<Token>> {
             while pos < chars.len() && chars[pos].is_ascii_digit() {
                 pos += 1;
             }
+            if chars[start] == '0' && pos - start > 1 {
+                let number: String = chars[start..pos].iter().collect();
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::SyntaxUnexpectedToken,
+                    format!("number '{number}' must be written without zeros at the beginning"),
+                ));
+            }
             let digit = |at: usize| chars.get(at).is_some_and(char::is_ascii_digit);
             let repeats = |at: usize| chars.get(at) == Some(&'(') && digit(at + 1);
             // a decimal point needs digits or a repeating part after it;

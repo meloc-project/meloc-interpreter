@@ -24,7 +24,9 @@ pub(crate) fn attribute(base: &RuntimeValue, name: &str) -> Result<RuntimeValue>
                 Ok(RuntimeValue::Text(base.to_text()))
             }
             "is-even" => Ok(RuntimeValue::Assertion(n.clone() % rat(2) == rat(0))),
-            "is-odd" => Ok(RuntimeValue::Assertion(n.clone() % rat(2) != rat(0))),
+            "is-odd" => Ok(RuntimeValue::Assertion(
+                n.is_integer() && n.clone() % rat(2) != rat(0),
+            )),
             _ => Err(MelocDiagnostic::new(
                 ErrorCode::TypeUnknownMember,
                 format!("unknown number property '{name}'"),
@@ -256,17 +258,21 @@ pub(crate) fn call_method(
         (RuntimeValue::Text(s), "contains") => {
             let a = eval_arg(args, "text", 0, ctx)?;
             let a = as_text(&a)?;
-            Ok(RuntimeValue::Assertion(s.contains(&a)))
+            Ok(RuntimeValue::Assertion(!occurrences(s, &a).is_empty()))
         }
         (RuntimeValue::Text(s), "ends-with") => {
             let a = eval_arg(args, "text", 0, ctx)?;
             let a = as_text(&a)?;
-            Ok(RuntimeValue::Assertion(s.ends_with(&a)))
+            Ok(RuntimeValue::Assertion(
+                s.ends_with(&a) && Characters::of(s).starts_at(s.len() - a.len()),
+            ))
         }
         (RuntimeValue::Text(s), "starts-with") => {
             let a = eval_arg(args, "text", 0, ctx)?;
             let a = as_text(&a)?;
-            Ok(RuntimeValue::Assertion(s.starts_with(&a)))
+            Ok(RuntimeValue::Assertion(
+                s.starts_with(&a) && Characters::of(s).starts_at(a.len()),
+            ))
         }
         (RuntimeValue::Text(s), "add") => {
             let a = eval_arg(args, "text", 0, ctx)?;
@@ -295,8 +301,15 @@ pub(crate) fn call_method(
         (RuntimeValue::Text(s), "split") => {
             let by = eval_arg(args, "by", 0, ctx)?;
             let by = as_text(&by)?;
+            let mut parts = Vec::new();
+            let mut start = 0;
+            for found in occurrences(s, &by) {
+                parts.push(&s[start..found]);
+                start = found + by.len();
+            }
+            parts.push(&s[start..]);
             Ok(RuntimeValue::List(
-                s.split(&by)
+                (parts.into_iter())
                     .map(|part| RuntimeValue::Text(part.to_string()).empty_as_none())
                     .collect(),
             ))
@@ -739,14 +752,19 @@ fn replaced_text(
     replacement: &str,
     count: usize,
 ) -> Result<RuntimeValue> {
-    let matches = text.matches(occurrence).take(count).count();
-    let kept = text.len() - matches * occurrence.len();
-    check_text(kept.saturating_add(matches.saturating_mul(replacement.len())))?;
-    Ok(RuntimeValue::Text(text.replacen(
-        occurrence,
-        replacement,
-        count,
-    )))
+    let mut found = occurrences(text, occurrence);
+    found.truncate(count);
+    let kept = text.len() - found.len() * occurrence.len();
+    check_text(kept.saturating_add(found.len().saturating_mul(replacement.len())))?;
+    let mut result = String::new();
+    let mut start = 0;
+    for position in found {
+        result.push_str(&text[start..position]);
+        result.push_str(replacement);
+        start = position + occurrence.len();
+    }
+    result.push_str(&text[start..]);
+    Ok(RuntimeValue::Text(result))
 }
 
 fn limit_exceeded(limit: &str) -> MelocDiagnostic {
@@ -869,6 +887,55 @@ pub(crate) fn unified(text: String) -> String {
 /// The characters of a text as a person sees them: extended grapheme clusters.
 pub(crate) fn characters(text: &str) -> impl Iterator<Item = &str> {
     text.graphemes(true)
+}
+
+/// Where the characters of a text start, in bytes.
+struct Characters<'a> {
+    text: &'a str,
+    /// Empty when every byte is a character.
+    starts: Vec<usize>,
+}
+
+impl<'a> Characters<'a> {
+    fn of(text: &'a str) -> Self {
+        let starts = if text.is_ascii() {
+            Vec::new()
+        } else {
+            (text.grapheme_indices(true).map(|(start, _)| start)).collect()
+        };
+        Self { text, starts }
+    }
+
+    /// Whether a character starts or the text ends there. The `\n` of a Windows
+    /// line break also counts, because authors cannot write `\r`.
+    fn starts_at(&self, position: usize) -> bool {
+        self.starts.is_empty()
+            || position == self.text.len()
+            || self.text[..position].ends_with('\r')
+            || self.starts.binary_search(&position).is_ok()
+    }
+}
+
+/// Where each occurrence starts, without overlaps. It only finds whole
+/// characters: a person is not found inside the emoji of a family.
+fn occurrences(text: &str, wanted: &str) -> Vec<usize> {
+    let mut found = Vec::new();
+    if wanted.is_empty() || !text.contains(wanted) {
+        return found;
+    }
+    let characters = Characters::of(text);
+    let mut from = 0;
+    while let Some(position) = text[from..].find(wanted) {
+        let start = from + position;
+        let end = start + wanted.len();
+        if characters.starts_at(start) && characters.starts_at(end) {
+            found.push(start);
+            from = end;
+        } else {
+            from = start + text[start..].chars().next().map_or(1, char::len_utf8);
+        }
+    }
+    found
 }
 
 fn replacement_count(value: &RuntimeValue) -> Result<usize> {

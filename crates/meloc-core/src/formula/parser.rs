@@ -572,9 +572,6 @@ impl Parser {
                             inner = inner.max(self.levels);
                             if self.peek() == &Token::Comma {
                                 self.advance();
-                                if self.peek() == &Token::RParen {
-                                    break;
-                                }
                             } else {
                                 break;
                             }
@@ -640,9 +637,6 @@ impl Parser {
             inner = inner.max(self.levels);
             if self.peek() == &Token::Comma {
                 self.advance();
-                if self.peek() == &Token::RParen {
-                    break;
-                }
             } else {
                 break;
             }

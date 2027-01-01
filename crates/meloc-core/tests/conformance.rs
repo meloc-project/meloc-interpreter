@@ -461,3 +461,66 @@ fn characters_with_several_encodings_are_unified() {
     let output = execute_module(&module, &inputs).unwrap().output.unwrap();
     assert_eq!(output.to_text(), "Jos\u{e9}");
 }
+
+#[test]
+fn only_whole_characters_are_found_in_a_text() {
+    for (type_expr, source, expected) in [
+        ("assertion", r#""👨‍👩‍👧".contains("👨")"#, "no"),
+        ("assertion", r#""👨‍👩‍👧".starts-with("👨")"#, "no"),
+        ("assertion", r#""👨‍👩‍👧".ends-with("👧")"#, "no"),
+        ("assertion", r#""a👨‍👩‍👧b".contains("👨‍👩‍👧")"#, "yes"),
+        ("assertion", r#""👨👨‍👩‍👧".starts-with("👨")"#, "yes"),
+        ("assertion", r#""👍🏽".contains("👍")"#, "no"),
+        ("text?", r#""👨‍👩‍👧👨".replace("👨", "x")"#, "👨‍👩‍👧x"),
+        ("text?", r#""ñañaña".replace("ñ", "n", 2)"#, "nanaña"),
+        ("text?", r#""aaaa".replace("aa", "b", 1)"#, "baa"),
+        ("number", r#""👨‍👩‍👧".split("👩").count"#, "1"),
+        ("number", r#""á🍑b🍑".split("🍑").count"#, "3"),
+    ] {
+        assert_eq!(formula(type_expr, source).unwrap(), expected, "{source}");
+    }
+}
+
+#[test]
+fn a_number_with_decimals_is_neither_even_nor_odd() {
+    for source in ["2.5.is-odd", "2.5.is-even", "0.(3).is-odd", "(-1.5).is-odd"] {
+        assert_eq!(formula("assertion", source).unwrap(), "no", "{source}");
+    }
+    assert_eq!(formula("assertion", "(-3).is-odd").unwrap(), "yes");
+}
+
+#[test]
+fn numbers_and_calls_are_written_in_a_single_way() {
+    for source in [
+        "007",
+        "00",
+        "-01",
+        "00.5",
+        "1.add(2,)",
+        "list(1,).sum",
+        "list(,).count",
+    ] {
+        let err = formula("number", source).expect_err(source).to_string();
+        assert!(err.contains("syntax/unexpected-token"), "{source}: {err}");
+    }
+    for (source, expected) in [
+        ("0", "0"),
+        ("0.50", "0.5"),
+        ("10", "10"),
+        ("1234.round-to(-2)", "1200"),
+        ("2.power(-2)", "0.25"),
+    ] {
+        assert_eq!(formula("number", source).unwrap(), expected, "{source}");
+    }
+}
+
+#[test]
+fn an_if_inside_an_operation_needs_parentheses() {
+    assert!(formula("assertion", "yes and if yes then yes else no").is_err());
+    let source = "yes and (if yes then yes else no)";
+    assert_eq!(formula("assertion", source).unwrap(), "yes");
+    assert_eq!(
+        formula("number", "1.add(if yes then 1 else 2)").unwrap(),
+        "2"
+    );
+}

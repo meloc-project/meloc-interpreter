@@ -531,3 +531,106 @@ tests:
         ["tests, item 1: input 'a'", "tests, item 1: input 'b'"]
     );
 }
+
+/// A module with a private property, and a test that uses it.
+fn with_secret(type_expr: &str, test_value: &str) -> String {
+    format!(
+        "doctype: meloc@0.1.0/module
+name: secrets
+output:
+  type: {type_expr}
+  formula: received
+inputs:
+  -
+    name: received
+    type: {type_expr}
+static:
+  -
+    name: secret
+    type: number
+    value: 42
+  -
+    name: limit
+    access: open
+    type: number
+    value: secret
+structures:
+  -
+    name: point
+    properties:
+      -
+        name: x
+        type: number
+selects:
+  -
+    name: kind
+    options:
+      - a
+derived:
+  -
+    name: used
+    access: open
+    type: list(point)
+    formula: list(point(x: kind.a.as-text.count))
+tests:
+  -
+    inputs:
+      received: {test_value}
+    expected-output: {test_value}
+"
+    )
+}
+
+#[test]
+fn an_input_from_outside_is_a_value() {
+    let run = |type_expr: &str, test_value: &str, raw: &str| {
+        let module = parse_module(&with_secret(type_expr, test_value)).unwrap();
+        let provided = BTreeMap::from([("received".to_string(), raw.to_string())]);
+        execute_module(&module, &provided).map(|result| result.output.unwrap().to_meloc())
+    };
+    for (type_expr, test_value, raw, expected) in [
+        // a test can use static properties
+        ("number", "secret", "5", "5"),
+        ("number", "1", "-0.(3)", "-0.(3)"),
+        ("kind", "kind.a", "kind.a", "kind.a"),
+        ("point", "point(x: secret)", "point(x: 3)", "point(x: 3)"),
+        (
+            "list(number)",
+            "list(1)",
+            "repeated-list(1, 2)",
+            "list(1, 1)",
+        ),
+        ("text?", "none", "none", "none"),
+    ] {
+        assert_eq!(run(type_expr, test_value, raw).unwrap(), expected, "{raw}");
+    }
+    for (type_expr, test_value, raw) in [
+        ("number", "1", "secret"),
+        ("number", "1", "limit"),
+        ("number", "1", "2.add(3)"),
+        ("number", "1", "if yes then 1 else 2"),
+        ("list(number)", "list(1)", "list(1, secret)"),
+        ("list(number)", "list(1)", "repeated-list(secret, 2)"),
+        ("point", "point(x: 1)", "point(x: secret)"),
+        ("text", "\"a\"", "\"{secret}\""),
+        ("text", "\"a\"", "Ada"),
+        ("text", "\"a\"", "kind.a.as-text"),
+        ("assertion", "yes", "1 = 1"),
+    ] {
+        let err = run(type_expr, test_value, raw).expect_err(raw).to_string();
+        assert!(err.contains("input/invalid-value"), "{raw}: {err}");
+        assert!(!err.contains("42"), "{raw}: {err}");
+    }
+}
+
+#[test]
+fn a_windows_line_break_can_be_divided() {
+    let source = HELLO.replace(
+        "\"Hello, {person}!\"",
+        "person.split(\"\\n\").count.as-text",
+    );
+    let module = parse_module(&source).unwrap();
+    let provided = BTreeMap::from([("person".to_string(), "\"á\r\nb\"".to_string())]);
+    let result = execute_module(&module, &provided).unwrap();
+    assert_eq!(result.output, Some(RuntimeValue::Text("2".to_string())));
+}

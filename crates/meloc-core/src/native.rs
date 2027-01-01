@@ -87,7 +87,7 @@ pub const NATIVES: &[NativeDef] = &[
         name: "is-even",
         kind: NativeKind::Property,
         signature: "number.is-even → assertion",
-        summary: "Assertion: the number is even.",
+        summary: "Assertion: the number is even; one with decimals is not.",
         example: "4.is-even",
     },
     NativeDef {
@@ -95,7 +95,7 @@ pub const NATIVES: &[NativeDef] = &[
         name: "is-odd",
         kind: NativeKind::Property,
         signature: "number.is-odd → assertion",
-        summary: "Assertion: the number is odd.",
+        summary: "Assertion: the number is odd; one with decimals is not.",
         example: "3.is-odd",
     },
     // number: functions
