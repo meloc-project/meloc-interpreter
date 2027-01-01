@@ -1,0 +1,29 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: meloc-project/meloc
+          path: target/spec
+      - name: Format
+        run: cargo fmt --check
+      - name: Tests of the interpreter
+        run: cargo test --locked --no-fail-fast
+      - name: Examples of the specification
+        run: |
+          cargo build --locked
+          python3 scripts/check_spec_examples.py target/spec/spec/index.md

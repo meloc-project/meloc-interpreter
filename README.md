@@ -63,3 +63,12 @@ The page reserves memory for a request with `reserve`, executes it with `run`, a
 ```bash
 cargo test
 ```
+
+The examples of the specification can also be run, if its repository is next to this one:
+
+```bash
+cargo build
+python3 scripts/check_spec_examples.py ../meloc/spec/index.md
+```
+
+An example that is only a part of a module needs a template in that script. GitHub runs both checks on every change.
