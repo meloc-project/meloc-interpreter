@@ -182,6 +182,12 @@ fn list_native_properties_and_functions() {
         ("list(1, 2, 3, 4).filter(it.is-even)", "list(2, 4)"),
         ("list(1, 2, 3).transform(it.as-text)", "list(1, 2, 3)"),
         ("list(1, 2).every(it = some)", "yes"),
+        ("list(1, 2).every(it > 1)", "no"),
+        ("list(1, 2).at-least-one(it > 1)", "yes"),
+        ("list(1, 2).at-least-one(it > 2)", "no"),
+        // the first item that decides the result is the last one checked
+        ("list(1, 0).every(1.divide(it) > 1)", "no"),
+        ("list(1, 0).at-least-one(1.divide(it) = 1)", "yes"),
         ("repeated-list(\"x\", 2)", "list(x, x)"),
         ("repeated-list(value: none, count: 2)", "list(none, none)"),
         ("list(1, 2).join(list(3, 4))", "list(1, 2, 3, 4)"),
@@ -196,6 +202,10 @@ fn list_native_properties_and_functions() {
     assert_invalid("list(1, 2).set(1, \"x\")");
     assert_valid("list(1, 2).join-as-text(\",\")", "1,2");
     assert_invalid("list(1, 2).join-as-text(1)");
+    assert_invalid("list(1, 2).at-least-one(it)");
+    assert_invalid("list(1, 2).at-least-one()");
+    assert_invalid("list(1, 0).every(1.divide(it) = 1)");
+    assert_invalid("list(1, 0).at-least-one(1.divide(it) > 1)");
     assert_invalid("list(1, \"1\")");
 }
 

@@ -433,24 +433,24 @@ pub(crate) fn call_method(
             }
             Ok(RuntimeValue::List(result))
         }
-        (RuntimeValue::List(items), "every") => {
+        (RuntimeValue::List(items), "every" | "at-least-one") => {
             if args.is_empty() {
                 return Err(MelocDiagnostic::new(
                     ErrorCode::TypeMismatch,
-                    "every requires an it-expression",
+                    format!("{name} requires an it-expression"),
                 ));
             }
             let cond_expr = &args[0].1;
-            let mut all = true;
+            // the first item with this answer decides the result
+            let decisive = name == "at-least-one";
             for item in items {
                 let mut new_ctx = ctx.clone();
                 new_ctx.outer_it = new_ctx.it.replace(item.clone());
-                if !as_assertion(&eval(cond_expr, &new_ctx)?)? {
-                    all = false;
-                    break;
+                if as_assertion(&eval(cond_expr, &new_ctx)?)? == decisive {
+                    return Ok(RuntimeValue::Assertion(decisive));
                 }
             }
-            Ok(RuntimeValue::Assertion(all))
+            Ok(RuntimeValue::Assertion(!decisive))
         }
         (RuntimeValue::List(items), "sum") => {
             if !args.is_empty() {

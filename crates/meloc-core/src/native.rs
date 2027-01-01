@@ -385,6 +385,14 @@ pub const NATIVES: &[NativeDef] = &[
     },
     NativeDef {
         type_name: LIST,
+        name: "at-least-one",
+        kind: NativeKind::Function,
+        signature: "list.at-least-one(it expression) → assertion",
+        summary: "Assertion: at least one item satisfies the it-expression.",
+        example: "list(1, 2).at-least-one(it.is-even)",
+    },
+    NativeDef {
+        type_name: LIST,
         name: "every",
         kind: NativeKind::Function,
         signature: "list.every(it expression) → assertion",
