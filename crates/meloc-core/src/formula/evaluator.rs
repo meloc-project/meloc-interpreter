@@ -1,5 +1,6 @@
 //! Expression evaluator for Meloc formulas.
 
+use crate::coverage::Recorder;
 use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use crate::model::{Select, Structure};
 use crate::validation::{runtime_type_name, value_matches_type};
@@ -30,6 +31,8 @@ pub struct EvalContext {
     pub outer_it: Option<RuntimeValue>,
     /// What the closest `accumulate` has calculated so far.
     pub accumulated: Option<RuntimeValue>,
+    /// Records the cases that the tests of the module cover.
+    pub(crate) recorder: Option<Arc<Recorder>>,
 }
 
 impl EvalContext {
@@ -46,6 +49,7 @@ impl EvalContext {
             it: None,
             outer_it: None,
             accumulated: None,
+            recorder: None,
         }
     }
 
@@ -63,6 +67,7 @@ impl EvalContext {
             it: None,
             outer_it: None,
             accumulated: None,
+            recorder: None,
         }
     }
 
@@ -282,7 +287,11 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
             then_branch,
             else_branch,
         } => {
-            if as_assertion(&eval(cond, ctx)?)? {
+            let result = as_assertion(&eval(cond, ctx)?)?;
+            if let Some(recorder) = &ctx.recorder {
+                recorder.condition(cond, result);
+            }
+            if result {
                 eval(then_branch, ctx)
             } else {
                 eval(else_branch, ctx)
@@ -297,6 +306,11 @@ fn eval_raw(expr: &Expr, ctx: &EvalContext) -> Result<RuntimeValue> {
                 return Ok(l);
             }
             let r = eval(right, ctx)?;
+            if let (Some(recorder), BinOp::Gt | BinOp::Gte | BinOp::Lt | BinOp::Lte) =
+                (&ctx.recorder, op)
+            {
+                recorder.comparison(expr, l == r);
+            }
             apply_binary(*op, l, r)
         }
         Expr::Not(inner) => {

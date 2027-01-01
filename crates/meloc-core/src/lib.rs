@@ -1,5 +1,6 @@
 //! Core interpreter library for the Meloc specification (MVP).
 
+pub mod coverage;
 pub mod error;
 pub mod execution;
 pub mod formula;
@@ -10,6 +11,7 @@ pub mod rules;
 pub mod validation;
 pub mod value;
 
+pub use coverage::{UntestedCase, untested_cases};
 pub use error::{ErrorCode, MelocDiagnostic, Result, Span};
 pub use execution::{ExecutionResult, execute_module};
 pub use formula::{

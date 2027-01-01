@@ -153,3 +153,45 @@ fn help_is_available() {
     assert!(stdout(&out).contains("--input"));
     assert!(stdout(&out).contains("Supported specification version: 0.1.0"));
 }
+
+#[test]
+fn untested_shows_the_cases_without_a_test() {
+    let source = r#"doctype: meloc@0.1.0/module
+name: order
+inputs:
+  -
+    name: total
+    type: number
+output:
+  type: number
+  formula: if total > 100 then 1 else 0
+"#;
+    let run = |case: &str, tests: &str, args: &[&str]| {
+        let path = temp_meloc(case, &format!("{source}{tests}"));
+        let out = Command::new(env!("CARGO_BIN_EXE_meloc"))
+            .arg(&path)
+            .args(args)
+            .output()
+            .unwrap();
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+        out
+    };
+    let test = "tests:\n  -\n    inputs:\n      total: 100\n    expected-output: 0\n";
+    let other = "  -\n    inputs:\n      total: 101\n    expected-output: 1\n";
+
+    let out = run("untested", test, &["--untested"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(
+        stdout(&out),
+        "1 untested case:\n\n1. output: 'total > 100' is never yes\n"
+    );
+    let out = run("tested", &format!("{test}{other}"), &["--untested"]);
+    assert_eq!(
+        stdout(&out),
+        "The tests cover every condition, option, and limit.\n"
+    );
+    let out = run("no-tests", "", &["--untested"]);
+    assert_eq!(stdout(&out), "The module has no tests.\n");
+    let out = run("with-inputs", test, &["--untested", "--input", "total=1"]);
+    assert!(!out.status.success());
+}

@@ -3,7 +3,7 @@
 //! Properties may be declared in any order: each one is calculated after the
 //! properties of the same field that its formula uses.
 
-use super::parser::{Expr, parse_formula};
+use super::parser::{Expr, parse_formula, parts};
 use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use std::collections::BTreeMap;
 
@@ -113,37 +113,7 @@ fn collect_properties(expr: &Expr, found: &mut impl FnMut(&str)) {
 /// Visits an expression and all the ones inside it.
 fn walk(expr: &Expr, visit: &mut impl FnMut(&Expr)) {
     visit(expr);
-    match expr {
-        Expr::Literal(_) | Expr::Property(_) => {}
-        Expr::InterpolatedText(items) | Expr::ListConstructor(items) => {
-            for item in items {
-                walk(item, visit);
-            }
-        }
-        Expr::PropertyAccess { base, .. } | Expr::Not(base) => walk(base, visit),
-        Expr::MethodCall { base, args, .. } => {
-            walk(base, visit);
-            for (_, arg) in args {
-                walk(arg, visit);
-            }
-        }
-        Expr::StructureConstructor { args, .. } => {
-            for (_, arg) in args {
-                walk(arg, visit);
-            }
-        }
-        Expr::If {
-            cond,
-            then_branch,
-            else_branch,
-        } => {
-            for part in [cond, then_branch, else_branch] {
-                walk(part, visit);
-            }
-        }
-        Expr::Binary { left, right, .. } => {
-            walk(left, visit);
-            walk(right, visit);
-        }
+    for part in parts(expr) {
+        walk(part, visit);
     }
 }

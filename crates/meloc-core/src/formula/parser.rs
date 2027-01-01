@@ -4,6 +4,8 @@ use super::evaluator::parse_rational;
 use super::lexer::{TextPart, Token, tokenize};
 use crate::error::{ErrorCode, MelocDiagnostic, Result};
 use crate::value::RuntimeValue;
+use num_traits::Signed;
+use std::fmt;
 
 #[derive(Debug, Clone)]
 pub(crate) enum Expr {
@@ -50,6 +52,159 @@ pub(crate) enum BinOp {
     Gte,
     Lt,
     Lte,
+}
+
+/// The expressions that are directly inside another one.
+pub(crate) fn parts(expr: &Expr) -> Vec<&Expr> {
+    match expr {
+        Expr::Literal(_) | Expr::Property(_) => Vec::new(),
+        Expr::InterpolatedText(items) | Expr::ListConstructor(items) => items.iter().collect(),
+        Expr::PropertyAccess { base, .. } | Expr::Not(base) => vec![base],
+        Expr::MethodCall { base, args, .. } => std::iter::once(&**base)
+            .chain(args.iter().map(|(_, arg)| arg))
+            .collect(),
+        Expr::StructureConstructor { args, .. } => args.iter().map(|(_, arg)| arg).collect(),
+        Expr::If {
+            cond,
+            then_branch,
+            else_branch,
+        } => vec![cond, then_branch, else_branch],
+        Expr::Binary { left, right, .. } => vec![left, right],
+    }
+}
+
+impl BinOp {
+    /// Operations with a lower number need parentheses inside the others.
+    fn priority(self) -> u8 {
+        match self {
+            BinOp::Or => 0,
+            BinOp::And => 1,
+            BinOp::Equals | BinOp::NotEquals => 3,
+            BinOp::Gt | BinOp::Gte | BinOp::Lt | BinOp::Lte => 4,
+        }
+    }
+}
+
+impl fmt::Display for BinOp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            BinOp::And => "and",
+            BinOp::Or => "or",
+            BinOp::Equals => "=",
+            BinOp::NotEquals => "!=",
+            BinOp::Gt => ">",
+            BinOp::Gte => ">=",
+            BinOp::Lt => "<",
+            BinOp::Lte => "<=",
+        })
+    }
+}
+
+/// Escapes a formula to write it inside a text. Its braces are already escaped.
+fn interpolated(formula: &str) -> String {
+    let mut text = String::new();
+    let mut characters = formula.chars();
+    while let Some(c) = characters.next() {
+        match (c, characters.as_str().chars().next()) {
+            ('\\', Some(brace @ ('{' | '}'))) => {
+                characters.next();
+                text.extend(['\\', brace]);
+            }
+            ('\\', Some(escaped)) => {
+                characters.next();
+                text.push_str("\\\\");
+                if matches!(escaped, '\\' | '"') {
+                    text.push('\\');
+                }
+                text.push(escaped);
+            }
+            ('"', _) => text.push_str("\\\""),
+            _ => text.push(c),
+        }
+    }
+    text
+}
+
+/// Writes the formula again, with only the parentheses that it needs.
+impl fmt::Display for Expr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let inside = |expr: &Expr, least: u8| {
+            let priority = match expr {
+                Expr::If { .. } => 0,
+                Expr::Binary { op, .. } => op.priority(),
+                Expr::Not(_) => 2,
+                // `-7.round` would not be clear
+                Expr::Literal(RuntimeValue::Number(n)) if n.is_negative() => 5,
+                _ => 6,
+            };
+            let needs_parentheses = priority < least || matches!(expr, Expr::If { .. });
+            if needs_parentheses {
+                format!("({expr})")
+            } else {
+                expr.to_string()
+            }
+        };
+        let list = |args: &[(Option<String>, Expr)]| {
+            let args: Vec<String> = (args.iter())
+                .map(|(name, arg)| match name {
+                    Some(name) => format!("{name}: {arg}"),
+                    None => arg.to_string(),
+                })
+                .collect();
+            args.join(", ")
+        };
+        match self {
+            Expr::Literal(value) => f.write_str(&value.to_meloc()),
+            Expr::InterpolatedText(parts) => {
+                f.write_str("\"")?;
+                for part in parts {
+                    match part {
+                        Expr::Literal(text) => {
+                            // without its quotes
+                            let text = text.to_meloc();
+                            f.write_str(&text[1..text.len() - 1])?;
+                        }
+                        Expr::PropertyAccess { base, .. } => {
+                            write!(f, "{{{}}}", interpolated(&base.to_string()))?;
+                        }
+                        other => write!(f, "{{{}}}", interpolated(&other.to_string()))?,
+                    }
+                }
+                f.write_str("\"")
+            }
+            Expr::Property(name) => f.write_str(name),
+            Expr::PropertyAccess { base, name } => write!(f, "{}.{name}", inside(base, 6)),
+            Expr::MethodCall {
+                base,
+                name,
+                args,
+                mutate,
+            } => {
+                let sign = if *mutate { "//" } else { "." };
+                write!(f, "{}{sign}{name}({})", inside(base, 6), list(args))
+            }
+            Expr::ListConstructor(items) => {
+                let items: Vec<String> = items.iter().map(Expr::to_string).collect();
+                write!(f, "list({})", items.join(", "))
+            }
+            Expr::StructureConstructor { name, args } => write!(f, "{name}({})", list(args)),
+            Expr::If {
+                cond,
+                then_branch,
+                else_branch,
+            } => write!(f, "if {cond} then {then_branch} else {else_branch}"),
+            Expr::Binary { op, left, right } => {
+                // `and` and `or` can be chained; the rest need parentheses
+                let least = match op {
+                    BinOp::And | BinOp::Or => op.priority(),
+                    _ => op.priority() + 1,
+                };
+                let right = inside(right, op.priority() + 1);
+                write!(f, "{} {op} {right}", inside(left, least))
+            }
+            Expr::Not(inner) => write!(f, "not {}", inside(inner, 2)),
+        }
+    }
 }
 
 /// Most levels of a formula or a type. Each parenthesis, call, operation,
@@ -528,6 +683,46 @@ impl Parser {
             Ok(())
         } else {
             Err(self.unexpected(&expected.to_string()))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_formula;
+
+    #[test]
+    fn a_formula_is_written_as_it_was_read() {
+        for source in [
+            "a > 100",
+            "a = some and b != \"x\" or not c",
+            "a and (b or c)",
+            "a and (b and c)",
+            "not a = b",
+            "not (a and b)",
+            "not not a",
+            "(not a) = b",
+            "(a = b) = c",
+            "a = b > c",
+            "(a or b).as-text",
+            "(-7).modulo(3)",
+            "a > -7",
+            "7.5.round-to(2)",
+            "if a then 1 else if b then 2 else 3",
+            "(if a then b else c).count > 0.1(6)",
+            "a or (if b then c else d)",
+            "items.filter(it.code = outer-it.code and it.n >= 1)",
+            "debts.accumulate(start: 0, step: accumulated.add(it))",
+            "person(name: \"Ada\", age: none)",
+            "list(kind.a, yes, no)",
+            r#""a \"b\" {x.add(1)}, \{c\} {if d then e else \"f\"}\"""#,
+            r#""{a.replace(\"\\\\\", \"\\\"\")} {b.add(\"\{\")}""#,
+        ] {
+            let expr = parse_formula(source).unwrap();
+            let written = expr.to_string();
+            assert_eq!(written, source);
+            let again = parse_formula(&written).unwrap();
+            assert_eq!(format!("{again:?}"), format!("{expr:?}"));
         }
     }
 }

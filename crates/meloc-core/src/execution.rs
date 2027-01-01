@@ -1,7 +1,8 @@
 //! Execution of Meloc modules (MVP scope).
 
+use crate::coverage::Recorder;
 use crate::error::{ErrorCode, MelocDiagnostic, Result};
-use crate::formula::evaluator::values_equal;
+use crate::formula::evaluator::{eval, values_equal};
 use crate::formula::native::check_writable;
 use crate::formula::types::{Type, TypeEnv, formula_type};
 use crate::formula::{EvalContext, evaluate_formula};
@@ -31,7 +32,7 @@ pub fn execute_module(
 
 fn execute(module: &Module, provided: &BTreeMap<String, String>) -> Result<ExecutionResult> {
     let statics = validate_module_with_statics(module)?;
-    let mut result = calculate(module, statics, provided)?;
+    let mut result = calculate(module, statics, provided, None)?;
     for property in &module.statics {
         if property.access == StaticAccess::Private {
             result.statics.remove(&property.name);
@@ -46,10 +47,14 @@ fn execute(module: &Module, provided: &BTreeMap<String, String>) -> Result<Execu
 }
 
 /// Checks that the module passes its tests (spec §4.12).
-pub(crate) fn check_tests(module: &Module, statics: &BTreeMap<String, RuntimeValue>) -> Result<()> {
+pub(crate) fn check_tests(
+    module: &Module,
+    statics: &BTreeMap<String, RuntimeValue>,
+    recorder: Option<&Arc<Recorder>>,
+) -> Result<()> {
     let errors = (module.tests.iter().enumerate())
         .filter_map(|(position, test)| {
-            let err = check_test(module, statics, test).err()?;
+            let err = check_test(module, statics, test, recorder).err()?;
             Some(err.within(&item_place("tests", position)))
         })
         .collect();
@@ -60,9 +65,13 @@ fn check_test(
     module: &Module,
     statics: &BTreeMap<String, RuntimeValue>,
     test: &Test,
+    recorder: Option<&Arc<Recorder>>,
 ) -> Result<()> {
+    if let Some(recorder) = recorder {
+        recorder.start_test(module, test);
+    }
     let provided = test.inputs.iter().cloned().collect();
-    let result = calculate(module, statics.clone(), &provided)?;
+    let result = calculate(module, statics.clone(), &provided, recorder)?;
     let structures = structures_by_name(module);
     let (env, ctx) = statics_scope(module, statics, &structures);
 
@@ -190,11 +199,31 @@ fn read_inputs(
     Ok(resolved)
 }
 
+/// Evaluates the formula of a place, which belongs to a property.
+fn evaluate_at(
+    property: &str,
+    place: &str,
+    formula: &str,
+    ctx: &EvalContext,
+) -> Result<RuntimeValue> {
+    let recorded = match &ctx.recorder {
+        Some(recorder) => recorder.formula(property, place, formula),
+        None => Ok(None),
+    };
+    recorded
+        .and_then(|expr| match expr {
+            Some(expr) => eval(&expr, ctx),
+            None => evaluate_formula(formula, ctx),
+        })
+        .map_err(|err| err.within(place))
+}
+
 /// Calculates every property of a valid module, including the private ones.
 fn calculate(
     module: &Module,
     statics: BTreeMap<String, RuntimeValue>,
     provided: &BTreeMap<String, String>,
+    recorder: Option<&Arc<Recorder>>,
 ) -> Result<ExecutionResult> {
     let structures = structures_by_name(module);
 
@@ -204,25 +233,31 @@ fn calculate(
     // formula uses, which are evaluated first.
     let mut ctx = EvalContext::with_statics(resolved, statics.clone(), structures)
         .with_selects(&module.selects);
+    ctx.recorder = recorder.cloned();
     for derived in deriveds_in_order(module)? {
         let place = format!("derived '{}'", derived.name);
         let value = match &derived.calculation {
-            Calculation::Formula(formula) => {
-                evaluate_formula(formula, &ctx).map_err(|err| err.within(&place))?
-            }
+            Calculation::Formula(formula) => evaluate_at(&place, &place, formula, &ctx)?,
             Calculation::ResultByOption(table) => {
                 let option = match evaluate_formula(&table.property, &ctx) {
                     Ok(RuntimeValue::Option { option, .. }) => option,
                     Ok(_) => "none".to_string(),
                     Err(err) => return Err(err.within(&place)),
                 };
+                if let Some(recorder) = recorder {
+                    recorder.option(&place, &option);
+                }
                 let (_, formula) = table
                     .results
                     .iter()
                     .find(|(name, _)| *name == option)
                     .expect("validation requires a result for each option");
-                evaluate_formula(formula, &ctx)
-                    .map_err(|err| err.within(&format!("{place}, result '{option}'")))?
+                evaluate_at(
+                    &place,
+                    &format!("{place}, result '{option}'"),
+                    formula,
+                    &ctx,
+                )?
             }
         };
         if !crate::validation::value_matches_type(&value, &derived.type_expr) {
@@ -247,7 +282,7 @@ fn calculate(
     }
 
     let output = if let Some(output) = &module.output {
-        let value = evaluate_formula(&output.formula, &ctx).map_err(|err| err.within("output"))?;
+        let value = evaluate_at("output", "output", &output.formula, &ctx)?;
         if !crate::validation::value_matches_type(&value, &output.type_expr) {
             if let Some(detail) = crate::validation::list_item_mismatch(&value, &output.type_expr) {
                 return Err(MelocDiagnostic::new(ErrorCode::TypeMismatch, detail));

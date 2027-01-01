@@ -272,7 +272,7 @@ pub fn validate_module(module: &Module) -> Result<()> {
 pub fn validate_module_with_statics(module: &Module) -> Result<BTreeMap<String, RuntimeValue>> {
     validate(module)
         .and_then(|statics| {
-            check_tests(module, &statics)?;
+            check_tests(module, &statics, None)?;
             Ok(statics)
         })
         .map_err(MelocDiagnostic::in_module)

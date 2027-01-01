@@ -48,6 +48,18 @@ tests:
         expected-output: "Hello, Ada!"
 ```
 
+To know how far the tests go, ask for the cases that none of them covers. They are not errors:
+
+```bash
+meloc hello.meloc --untested
+```
+
+```text
+1 untested case:
+
+1. output: 'person = some' is never no
+```
+
 ## Web browsers
 
 `crates/meloc-web` is the interpreter compiled to WebAssembly. It needs the `wasm32-unknown-unknown` target of Rust:
