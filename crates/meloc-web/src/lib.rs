@@ -62,9 +62,10 @@ pub fn answer(request: &str) -> String {
         Err(err) => describe_error(&err),
     };
     format!(
-        "{{{result},\"module\":{},\"inputs\":[{}]}}",
+        "{{{result},\"module\":{},\"inputs\":[{}],\"example\":{{{}}}}}",
         describe_module(&module),
-        describe_inputs(&module)
+        describe_inputs(&module),
+        describe_example(&module)
     )
 }
 
@@ -134,6 +135,31 @@ fn describe_inputs(module: &Module) -> String {
     inputs.join(",")
 }
 
+/// The inputs of the first test, to fill in a form. Texts have no quotes, and
+/// the rest are written as in Meloc. A module that is not valid has no example.
+fn describe_example(module: &Module) -> String {
+    let Some(test) = module.tests.first() else {
+        return String::new();
+    };
+    let inputs = test.inputs.iter().cloned().collect();
+    let Ok(result) = execute_module(module, &inputs) else {
+        return String::new();
+    };
+    let values: Vec<String> = result
+        .inputs
+        .iter()
+        .filter_map(|(name, value)| {
+            let value = match value {
+                RuntimeValue::None => return None,
+                RuntimeValue::Text(text) => text.clone(),
+                value => value.to_meloc(),
+            };
+            Some(format!("{}:{}", json(name), json(&value)))
+        })
+        .collect();
+    values.join(",")
+}
+
 fn json_or_null(text: Option<&str>) -> String {
     text.map_or("null".to_string(), json)
 }
@@ -162,9 +188,22 @@ mod tests {
     fn answers_with_the_output_and_the_inputs() {
         assert_eq!(
             answer(&format!("{MODULE}\0kind\0customer.member")),
-            "{\"output\":\"a\\u000a\\\"member\\\"\",\"module\":{\"name\":\"t\",\"label\":\"t\",\"intention\":null},\"inputs\":[{\"name\":\"kind\",\"label\":\"Tipo\",\"type\":\"customer?\",\"intention\":null,\"options\":[{\"value\":\"customer.regular\",\"label\":\"Normal\"},{\"value\":\"customer.member\",\"label\":\"Socio\"}]}]}"
+            "{\"output\":\"a\\u000a\\\"member\\\"\",\"module\":{\"name\":\"t\",\"label\":\"t\",\"intention\":null},\"inputs\":[{\"name\":\"kind\",\"label\":\"Tipo\",\"type\":\"customer?\",\"intention\":null,\"options\":[{\"value\":\"customer.regular\",\"label\":\"Normal\"},{\"value\":\"customer.member\",\"label\":\"Socio\"}]}],\"example\":{}}"
         );
         assert!(answer(MODULE).starts_with("{\"output\":\"none\""));
+    }
+
+    #[test]
+    fn answers_with_the_inputs_of_the_first_test() {
+        let module = "doctype: meloc@0.1.0/module\nname: t\ninputs:\n  -\n    name: who\n    type: text\n  -\n    name: age\n    type: number\n  -\n    name: note\n    type: text?\noutput:\n  type: text\n  formula: who\ntests:\n  -\n    inputs:\n      who: \"A \\\"b\\\"\"\n      age: 3.50\n    expected-output: \"A \\\"b\\\"\"\n  -\n    inputs:\n      who: \"C\"\n      age: 4\n    expected-output: \"C\"\n";
+        // also when the values of the request are missing
+        let result = answer(module);
+        assert!(result.contains("input/missing"), "{result}");
+        let example = "\"example\":{\"age\":\"3.5\",\"who\":\"A \\\"b\\\"\"}}";
+        assert!(result.ends_with(example), "{result}");
+        // a module that fails its tests has no example
+        let result = answer(&module.replace("expected-output: \"C\"", "expected-output: \"D\""));
+        assert!(result.ends_with("\"example\":{}}"), "{result}");
     }
 
     #[test]
