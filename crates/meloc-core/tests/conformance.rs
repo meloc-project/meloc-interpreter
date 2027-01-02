@@ -610,3 +610,17 @@ fn separators_cannot_make_a_number_misleading() {
         assert!(err.contains(code), "{source}: {err}");
     }
 }
+
+#[test]
+fn texts_continue_on_the_following_lines() {
+    let lines = "output:\n  type: text\n  formula:\n    > \"one  \n    >   {1\n    >     .add(1)}\n    >\n    > three\"\n";
+    let expected = "one  \n  2\n\nthree";
+    assert_eq!(run(lines).unwrap(), expected);
+    // the line breaks of the file do not change the text
+    assert_eq!(run(&lines.replace('\n', "\r\n")).unwrap(), expected);
+    let static_text = "output:\n  type: assertion\n  formula: letter = \"a\\nb\"\nstatic:\n  -\n    name: letter\n    type: text\n    value:\n      > \"a\n      > b\"\n";
+    assert_eq!(run(static_text).unwrap(), "yes");
+    let open = "output:\n  type: text\n  formula:\n    > \"a\n    > b\n";
+    let err = run(open).unwrap_err().to_string();
+    assert!(err.contains("syntax/unterminated-text"), "{err}");
+}

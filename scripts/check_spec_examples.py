@@ -65,6 +65,20 @@ tests:
     expected-derived:
       greeted: "Ada"
 """,
+    "Your order is ready": """
+inputs:
+  -
+    name: name
+    type: text
+output:
+  type: text
+  <example>
+tests:
+  -
+    inputs:
+      name: "Ada"
+    expected-output: "Dear Ada,\\n\\nYour order is ready:\\n  - 1 lamp"
+""",
     "name: fruit-count": """
 static:
   -
