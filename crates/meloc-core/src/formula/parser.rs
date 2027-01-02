@@ -42,7 +42,7 @@ pub(crate) enum Expr {
     Not(Box<Expr>),
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BinOp {
     And,
     Or,
@@ -77,8 +77,7 @@ impl BinOp {
     /// Operations with a lower number need parentheses inside the others.
     fn priority(self) -> u8 {
         match self {
-            BinOp::Or => 0,
-            BinOp::And => 1,
+            BinOp::And | BinOp::Or => 1,
             BinOp::Equals | BinOp::NotEquals => 3,
             BinOp::Gt | BinOp::Gte | BinOp::Lt | BinOp::Lte => 4,
         }
@@ -194,9 +193,13 @@ impl fmt::Display for Expr {
                 else_branch,
             } => write!(f, "if {cond} then {then_branch} else {else_branch}"),
             Expr::Binary { op, left, right } => {
-                // `and` and `or` can be chained; the rest need parentheses
-                let least = match op {
-                    BinOp::And | BinOp::Or => op.priority(),
+                // only a chain of `and`, or of `or`, has no parentheses
+                let least = match &**left {
+                    Expr::Binary { op: first, .. }
+                        if first == op && matches!(op, BinOp::And | BinOp::Or) =>
+                    {
+                        op.priority()
+                    }
                     _ => op.priority() + 1,
                 };
                 let right = inside(right, op.priority() + 1);
@@ -348,47 +351,40 @@ impl Parser {
                 else_branch: Box::new(else_branch),
             });
         }
-        self.parse_or()
+        self.parse_logic()
     }
 
-    fn parse_or(&mut self) -> Result<Expr> {
-        let mut left = self.parse_and()?;
-        while let Token::Ident(k) = self.peek().clone() {
-            if k == "or" {
-                self.advance();
-                let inner = self.levels;
-                let right = self.parse_and()?;
-                self.add_level(inner.max(self.levels))?;
-                left = Expr::Binary {
-                    op: BinOp::Or,
-                    left: Box::new(left),
-                    right: Box::new(right),
-                };
-            } else {
-                break;
-            }
-        }
-        Ok(left)
-    }
-
-    fn parse_and(&mut self) -> Result<Expr> {
+    /// Reads a chain of `and`, or one of `or`. None of them goes first, so both
+    /// need parentheses to be together.
+    fn parse_logic(&mut self) -> Result<Expr> {
         let mut left = self.parse_not()?;
-        while let Token::Ident(k) = self.peek().clone() {
-            if k == "and" {
-                self.advance();
-                let inner = self.levels;
-                let right = self.parse_not()?;
-                self.add_level(inner.max(self.levels))?;
-                left = Expr::Binary {
-                    op: BinOp::And,
-                    left: Box::new(left),
-                    right: Box::new(right),
-                };
-            } else {
-                break;
+        let mut chained = None;
+        loop {
+            let op = match self.peek() {
+                Token::Ident(k) if k == "and" => BinOp::And,
+                Token::Ident(k) if k == "or" => BinOp::Or,
+                _ => return Ok(left),
+            };
+            if let Some(first) = chained.filter(|first| *first != op) {
+                return Err(MelocDiagnostic::new(
+                    ErrorCode::SyntaxAmbiguousOperation,
+                    format!(
+                        "'and' and 'or' cannot be mixed without parentheses: \
+                         write '(a {first} b) {op} c' or 'a {first} (b {op} c)'"
+                    ),
+                ));
             }
+            chained = Some(op);
+            self.advance();
+            let inner = self.levels;
+            let right = self.parse_not()?;
+            self.add_level(inner.max(self.levels))?;
+            left = Expr::Binary {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+            };
         }
-        Ok(left)
     }
 
     /// `not a = b` denies the whole operation: `not (a = b)`.
@@ -689,7 +685,10 @@ mod tests {
     fn a_formula_is_written_as_it_was_read() {
         for source in [
             "a > 100",
-            "a = some and b != \"x\" or not c",
+            "(a = some and b != \"x\") or not c",
+            "(a or b) and c",
+            "a and b and c",
+            "a or b or c",
             "a and (b or c)",
             "a and (b and c)",
             "not a = b",

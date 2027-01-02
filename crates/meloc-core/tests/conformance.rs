@@ -190,8 +190,10 @@ fn values_that_are_too_big_are_rejected() {
 #[test]
 fn operations_follow_their_precedence() {
     for (source, expected) in [
-        ("yes or yes and no", "yes"),
+        ("yes or (yes and no)", "yes"),
         ("(yes or yes) and no", "no"),
+        ("no and no and yes", "no"),
+        ("yes or no or no", "yes"),
         ("not yes and no", "no"),
         ("not no or yes", "yes"),
         ("not (yes and no)", "yes"),
@@ -268,12 +270,40 @@ fn chained_equalities_need_parentheses() {
     }
 }
 
+/// Some read them from left to right, and others calculate `and` first.
+#[test]
+fn and_with_or_need_parentheses() {
+    for (source, first, then) in [
+        ("yes and yes or no", "and", "or"),
+        ("yes or yes and no", "or", "and"),
+        ("yes and yes and yes or no", "and", "or"),
+        ("not yes or 1 = 1 and no", "or", "and"),
+        ("(yes or no and yes) = no", "or", "and"),
+        ("if yes or no and yes then yes else no", "or", "and"),
+    ] {
+        let err = formula("assertion", source).unwrap_err().to_string();
+        let hint = format!("write '(a {first} b) {then} c' or 'a {first} (b {then} c)'");
+        assert!(
+            err.contains("syntax/ambiguous-operation") && err.contains(&hint),
+            "{source}: {err}"
+        );
+    }
+    // each `if` branch, parenthesis and input is another operation
+    for source in [
+        "if yes and no then yes or no else yes and yes",
+        "(yes and no) or (yes and yes)",
+        "yes and list(yes or no).contains(yes)",
+    ] {
+        assert_eq!(formula("assertion", source).unwrap(), "yes", "{source}");
+    }
+}
+
 #[test]
 fn logic_operations_skip_the_side_they_do_not_need() {
     for (source, expected) in [
         ("no and 1.divide(0) = 1", "no"),
         ("yes or 1.divide(0) = 1", "yes"),
-        ("no and 1.divide(0) = 1 or yes", "yes"),
+        ("(no and 1.divide(0) = 1) or yes", "yes"),
     ] {
         assert_eq!(formula("assertion", source).unwrap(), expected, "{source}");
     }
