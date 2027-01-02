@@ -233,6 +233,7 @@ pub(crate) fn call_method(
             let factor = num_traits::Pow::pow(rat(10), places);
             Ok(RuntimeValue::Number((n.clone() * &factor).round() / factor))
         }
+        (RuntimeValue::Number(n), "round-as-text") => number_as_text(n, args, ctx),
         (RuntimeValue::Number(n), "clamp") => {
             let min = eval_arg(args, "min", 0, ctx)?;
             let min = as_number(&min)?;
@@ -618,13 +619,22 @@ pub(crate) fn rounded_root(
     else {
         return None;
     };
-    if name != "root" || !["round", "round-to", "round-up", "round-down"].contains(&rounding) {
+    if name != "root"
+        || ![
+            "round",
+            "round-to",
+            "round-up",
+            "round-down",
+            "round-as-text",
+        ]
+        .contains(&rounding)
+    {
         return None;
     }
     let calculate = || {
         let n = as_number(&super::evaluator::eval(base, ctx)?)?;
         let (size, negative, degree) = root_parts(&n, root_args, ctx)?;
-        let places = if rounding == "round-to" {
+        let places = if matches!(rounding, "round-to" | "round-as-text") {
             decimal_places(args, ctx)?
         } else {
             0
@@ -648,9 +658,84 @@ pub(crate) fn rounded_root(
             _ => (double + one()) / 2,
         };
         let root = BigRational::from_integer(units) / factor;
-        Ok(RuntimeValue::Number(if negative { -root } else { root }))
+        let root = if negative { -root } else { root };
+        if rounding == "round-as-text" {
+            return number_as_text(&root, args, ctx);
+        }
+        Ok(RuntimeValue::Number(root))
     };
     Some(calculate())
+}
+
+/// The `round-as-text` of a number. Without a decimal separator, it uses the
+/// point with which every number is written.
+fn number_as_text(
+    n: &BigRational,
+    args: &[(Option<String>, Expr)],
+    ctx: &EvalContext,
+) -> Result<RuntimeValue> {
+    let places = decimal_places(args, ctx)?;
+    let point = separator(args, "decimal-separator", 1, ctx)?.unwrap_or_else(|| ".".to_string());
+    let thousands = separator(args, "thousands-separator", 2, ctx)?;
+    if thousands.as_ref() == Some(&point) {
+        return Err(MelocDiagnostic::new(
+            ErrorCode::ValueOutOfRange,
+            format!(
+                "inputs 'decimal-separator' and 'thousands-separator' must be different, \
+                 found '{point}' in both"
+            ),
+        ));
+    }
+    let shown = usize::try_from(places).unwrap_or(0);
+    let factor: BigRational = num_traits::Pow::pow(rat(10), places);
+    let rounded = (n * &factor).round() / factor;
+    let units: BigRational = rounded * num_traits::Pow::pow(rat(10), shown as i32);
+    let units = units.to_integer();
+    let digits = units.magnitude().to_string();
+    let digits = "0".repeat((shown + 1).saturating_sub(digits.len())) + &digits;
+    let (whole, decimals) = digits.split_at(digits.len() - shown);
+    let mut text = String::new();
+    if units.sign() == num_bigint::Sign::Minus {
+        text.push('-');
+    }
+    for (index, digit) in whole.chars().enumerate() {
+        if let Some(thousands) = &thousands
+            && index > 0
+            && (whole.len() - index) % 3 == 0
+        {
+            text.push_str(thousands);
+        }
+        text.push(digit);
+    }
+    if shown > 0 {
+        text.push_str(&point);
+        text.push_str(decimals);
+    }
+    within_limits(RuntimeValue::Text(text))
+}
+
+/// A character to divide the digits of a number.
+fn separator(
+    args: &[(Option<String>, Expr)],
+    input: &str,
+    pos: usize,
+    ctx: &EvalContext,
+) -> Result<Option<String>> {
+    let Some(value) = present_arg(args, input, pos, ctx)? else {
+        return Ok(None);
+    };
+    let text = as_text(&value)?;
+    let mut characters = text.chars();
+    match (characters.next(), characters.next()) {
+        (Some(c), None) if !c.is_alphanumeric() && c != '-' => Ok(Some(text)),
+        _ => Err(MelocDiagnostic::new(
+            ErrorCode::ValueOutOfRange,
+            format!(
+                "input '{input}' must be a single character other than a letter, a digit, \
+                 or '-', found '{text}'"
+            ),
+        )),
+    }
 }
 
 fn decimal_places(args: &[(Option<String>, Expr)], ctx: &EvalContext) -> Result<i32> {

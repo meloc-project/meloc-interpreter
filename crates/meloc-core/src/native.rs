@@ -165,6 +165,14 @@ pub const NATIVES: &[NativeDef] = &[
     },
     NativeDef {
         type_name: NUMBER,
+        name: "round-as-text",
+        kind: NativeKind::Function,
+        signature: "number.round-as-text(decimal-places: number, decimal-separator: text?, thousands-separator: text?) → text",
+        summary: "Text with a fixed number of decimal places, rounded as in round-to; the decimal separator is a point unless another is given.",
+        example: "3.5.round-as-text(2)",
+    },
+    NativeDef {
+        type_name: NUMBER,
         name: "clamp",
         kind: NativeKind::Function,
         signature: "number.clamp(min: number, max: number) → number",

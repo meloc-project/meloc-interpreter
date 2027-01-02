@@ -554,3 +554,59 @@ fn an_if_inside_an_operation_needs_parentheses() {
         "2"
     );
 }
+
+#[test]
+fn numbers_become_texts_with_fixed_decimals() {
+    for (source, expected) in [
+        ("3.5.round-as-text(2)", "3.50"),
+        ("4.round-as-text(2)", "4.00"),
+        ("2.675.round-as-text(2)", "2.68"),
+        ("(-3.5).round-as-text(2)", "-3.50"),
+        ("(-0.125).round-as-text(2)", "-0.13"),
+        // a number that is rounded to zero has no sign
+        ("(-0.004).round-as-text(2)", "0.00"),
+        ("2.5.round-as-text(0)", "3"),
+        ("0.round-as-text(0)", "0"),
+        ("1234.round-as-text(-2)", "1200"),
+        ("1.divide(10007).round-as-text(4)", "0.0001"),
+        ("3.5.round-as-text(2, \",\")", "3,50"),
+        ("1234.5.round-as-text(2, \",\", \".\")", "1.234,50"),
+        ("999.995.round-as-text(2, \".\", \",\")", "1,000.00"),
+        ("(-123456).round-as-text(0, \".\", \" \")", "-123 456"),
+        ("123.round-as-text(0, \".\", \",\")", "123"),
+        (
+            "1234567.round-as-text(decimal-places: 1, thousands-separator: \",\")",
+            "1,234,567.0",
+        ),
+        // without a value, as when it is omitted
+        ("3.5.round-as-text(2, none, none)", "3.50"),
+        ("3.5.round-as-text(2, \"\")", "3.50"),
+        // it also rounds a root
+        ("2.root(2).round-as-text(4)", "1.4142"),
+        ("(-2).root(3).round-as-text(3, \",\")", "-1,260"),
+    ] {
+        assert_eq!(formula("text", source).unwrap(), expected, "{source}");
+    }
+}
+
+#[test]
+fn separators_cannot_make_a_number_misleading() {
+    for (source, code) in [
+        ("1234.round-as-text(2, \",\", \",\")", "value/out-of-range"),
+        // the decimal separator is a point when it is omitted
+        (
+            "1234.round-as-text(decimal-places: 0, thousands-separator: \".\")",
+            "value/out-of-range",
+        ),
+        ("3.5.round-as-text(2, \"5\")", "value/out-of-range"),
+        ("3.5.round-as-text(2, \"e\")", "value/out-of-range"),
+        ("3.5.round-as-text(2, \"-\")", "value/out-of-range"),
+        ("3.5.round-as-text(2, \", \")", "value/out-of-range"),
+        ("3.5.round-as-text(0.5)", "value/not-whole"),
+        ("3.5.round-as-text()", "type/missing-input"),
+        ("3.5.round-as-text(2).add(1)", "type/mismatch"),
+    ] {
+        let err = formula("text", source).unwrap_err().to_string();
+        assert!(err.contains(code), "{source}: {err}");
+    }
+}
