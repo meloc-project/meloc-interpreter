@@ -32,8 +32,9 @@ assertion uses `yes`/`no`, an option uses `select.option`, optional values may u
 
 const UNTESTED_LONG_HELP: &str = r#"
 Show the cases that no test of the module covers, instead of its output:
-conditions that are never yes or never no, options without a test, and limits
-that are never tested exactly. They are not errors, and some may be impossible.
+conditions and results that are never yes or never no, options without a test,
+and limits that are never tested exactly. They are not errors, and some may be
+impossible.
 A case only counts as tested if the test checks a result that depends on it.
 "#;
 
@@ -100,7 +101,7 @@ fn print_untested(module: &Module) {
         return;
     }
     match cases.len() {
-        0 => println!("The tests cover every condition, option, and limit."),
+        0 => println!("The tests cover every condition, option, limit, and answer."),
         1 => println!("1 untested case:\n"),
         count => println!("{count} untested cases:\n"),
     }

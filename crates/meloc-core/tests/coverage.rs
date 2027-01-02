@@ -189,6 +189,89 @@ tests:
     );
 }
 
+/// The cases of an assertion that checks `a`, with a test for each value.
+fn answers(type_expr: &str, formula: &str, tests: &[(&str, &str)]) -> Vec<String> {
+    let tests: String = (tests.iter())
+        .map(|(a, output)| {
+            format!("  -\n    inputs:\n      a: {a}\n    expected-output: {output}\n")
+        })
+        .collect();
+    cases(&format!(
+        "name: t\ninputs:\n  -\n    name: a\n    type: text\n\
+         output:\n  type: {type_expr}\n  formula: {formula}\ntests:\n{tests}"
+    ))
+}
+
+#[test]
+fn assertions_need_all_their_answers() {
+    let has_link = r#"a.contains("http")"#;
+    let (link, text) = ((r#""http://a""#, "yes"), (r#""hi""#, "no"));
+    assert_eq!(
+        answers("assertion", has_link, &[link]),
+        ["output: its result is never no"]
+    );
+    assert_eq!(
+        answers("assertion", has_link, &[text]),
+        ["output: its result is never yes"]
+    );
+    assert!(answers("assertion", has_link, &[link, text]).is_empty());
+    assert_eq!(
+        answers("assertion?", "a.as-assertion", &[(r#""yes""#, "yes")]),
+        [
+            "output: its result is never no",
+            "output: its result is never none",
+        ]
+    );
+    // other types have no answers
+    assert!(answers("text", "a", &[(r#""hi""#, r#""hi""#)]).is_empty());
+    assert!(answers("number?", "a.as-number", &[(r#""1""#, "1")]).is_empty());
+}
+
+/// Each result of `result-by-option` can give only one answer.
+#[test]
+fn a_result_by_option_gives_the_answers_together() {
+    let module = |tests: &str| {
+        cases(&format!(
+            r#"name: t
+selects:
+  -
+    name: status
+    options:
+      - playing
+      - paused
+inputs:
+  -
+    name: current
+    type: status
+derived:
+  -
+    name: can-resume
+    type: assertion
+    result-by-option:
+      property: current
+      results:
+        playing: no
+        paused: yes
+output:
+  type: text
+  formula: "Resume: {{can-resume}}"
+tests:
+{tests}"#
+        ))
+    };
+    let playing =
+        "  -\n    inputs:\n      current: status.playing\n    expected-output: \"Resume: no\"\n";
+    let paused = "  -\n    inputs:\n      current: status.paused\n    expected-derived:\n      can-resume: yes\n";
+    assert_eq!(
+        module(playing),
+        [
+            "derived 'can-resume': 'current' is never 'paused'",
+            "derived 'can-resume': its result is never yes",
+        ]
+    );
+    assert!(module(&format!("{playing}{paused}")).is_empty());
+}
+
 #[test]
 fn an_invalid_module_has_an_error() {
     let source = format!(

@@ -255,12 +255,16 @@ fn evaluate_at(
         Some(recorder) => recorder.formula(property, place, formula),
         None => Ok(None),
     };
-    recorded
+    let value = recorded
         .and_then(|expr| match expr {
             Some(expr) => eval(&expr, ctx),
             None => evaluate_formula(formula, ctx),
         })
-        .map_err(|err| err.within(place))
+        .map_err(|err| err.within(place))?;
+    if let Some(recorder) = &ctx.recorder {
+        recorder.answer(property, &value);
+    }
+    Ok(value)
 }
 
 /// Calculates every property of a valid module, including the private ones.

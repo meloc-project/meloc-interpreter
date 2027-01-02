@@ -8,8 +8,10 @@ use crate::error::{MelocDiagnostic, Result};
 use crate::execution::check_tests;
 use crate::formula::order::property_names;
 use crate::formula::parser::{BinOp, Expr, parse_formula, parts};
+use crate::formula::types::Type;
 use crate::model::{Calculation, Module, Test};
 use crate::validation::validate_module_with_statics;
+use crate::value::RuntimeValue;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -43,6 +45,8 @@ struct Records {
     /// can be identified by their address.
     formulas: BTreeMap<String, Arc<Expr>>,
     seen: BTreeMap<usize, Seen>,
+    /// The results of each property that can be an assertion, by its place.
+    answers: BTreeMap<String, BTreeSet<&'static str>>,
     /// The options used in each `result-by-option`, by its place.
     options: BTreeMap<String, BTreeSet<String>>,
     /// The places whose result is checked by the current test.
@@ -82,6 +86,21 @@ impl Recorder {
         if records.checked.contains(property) {
             let options = records.options.entry(property.to_string()).or_default();
             options.insert(option.to_string());
+        }
+    }
+
+    /// Records the result of a property, if the current test checks it.
+    pub(crate) fn answer(&self, property: &str, result: &RuntimeValue) {
+        let answer = match result {
+            RuntimeValue::Assertion(true) => "yes",
+            RuntimeValue::Assertion(false) => "no",
+            RuntimeValue::None => "none",
+            _ => return,
+        };
+        let mut records = self.records();
+        if records.checked.contains(property) {
+            let answers = records.answers.entry(property.to_string()).or_default();
+            answers.insert(answer);
         }
     }
 
@@ -159,9 +178,11 @@ pub fn untested_cases(module: &Module) -> Result<Vec<UntestedCase>> {
                 }
             }
         }
+        records.report_answers(&place, &derived.type_expr, &mut cases);
     }
-    if module.output.is_some() {
+    if let Some(output) = &module.output {
         records.report("output", &mut cases);
+        records.report_answers("output", &output.type_expr, &mut cases);
     }
     Ok(cases)
 }
@@ -178,6 +199,25 @@ impl Records {
         match self.formulas.get(place) {
             Some(expr) => self.visit(place, expr, cases),
             None => cases.push(unchecked(place)),
+        }
+    }
+
+    /// Adds the answers that an assertion never gives.
+    fn report_answers(&self, place: &str, type_expr: &str, cases: &mut Vec<UntestedCase>) {
+        let possible: &[&str] = match Type::parse(type_expr) {
+            Type::Assertion => &["yes", "no"],
+            Type::Optional(inner) if *inner == Type::Assertion => &["yes", "no", "none"],
+            _ => return,
+        };
+        // without answers, it is already reported as unchecked
+        let Some(seen) = self.answers.get(place) else {
+            return;
+        };
+        for answer in possible.iter().filter(|answer| !seen.contains(*answer)) {
+            cases.push(UntestedCase {
+                place: place.to_string(),
+                message: format!("its result is never {answer}"),
+            });
         }
     }
 

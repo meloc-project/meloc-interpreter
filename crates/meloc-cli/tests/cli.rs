@@ -188,7 +188,7 @@ output:
     let out = run("tested", &format!("{test}{other}"), &["--untested"]);
     assert_eq!(
         stdout(&out),
-        "The tests cover every condition, option, and limit.\n"
+        "The tests cover every condition, option, limit, and answer.\n"
     );
     let out = run("no-tests", "", &["--untested"]);
     assert_eq!(stdout(&out), "The module has no tests.\n");
