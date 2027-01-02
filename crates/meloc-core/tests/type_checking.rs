@@ -369,7 +369,8 @@ fn provided_inputs_are_checked() {
 fn interpolation_equals_as_text() {
     for (formula, expected) in [
         (r#""Hi, {title}!""#, "Hi, Title!"),
-        (r#""{numbers.count}/{numbers}""#, "3/123"),
+        (r#""{numbers.count}/{numbers.as-text}""#, "3/123"),
+        (r#""{numbers.join-as-text(\", \")}""#, "1, 2, 3"),
         (r#""{is-active}""#, "yes"),
         (r#""{author.name}""#, "Ada"),
         (r#""{title.add(\"!\")}""#, "Title!"),
@@ -421,6 +422,27 @@ fn invalid_interpolations_are_rejected_during_validation() {
         error("text", r#""{title.replace(\"T\")}""#)
             .contains("because 'replace' returns none when it leaves an empty text; declare")
     );
+}
+
+#[test]
+fn lists_are_not_inserted_into_texts() {
+    assert_eq!(
+        error("text", r#""Numbers: {numbers}""#),
+        "error[type/mismatch]: output: '{numbers}' cannot be inserted into a text: it is a [list(number)]; \
+         join its items with a separator, as in '{numbers.join-as-text(\\\", \\\")}', \
+         or without it, as in '{numbers.as-text}'"
+    );
+    for formula in [
+        r#""{title.as-list}""#,
+        r#""{numbers.transform(it.add(1))}""#,
+        r#""{if is-active then numbers else list(1)}""#,
+        r#""{list(list(1), list(2))}""#,
+        r#"list(numbers).transform("{it}").as-text"#,
+    ] {
+        let err = error("text", formula);
+        assert!(err.contains("type/mismatch"), "{formula}: {err}");
+        assert!(err.contains("as-text}'"), "{formula}: {err}");
+    }
 }
 
 #[test]

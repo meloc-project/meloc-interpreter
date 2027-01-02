@@ -316,6 +316,9 @@ fn infer(expr: &Expr, env: &TypeEnv) -> Result<Type> {
             for part in parts {
                 expect(&Type::Text, part, "interpolation", env)
                     .map_err(|err| interpolation_error(part, env).unwrap_or(err))?;
+                if let Some(err) = interpolated_list(part, env) {
+                    return Err(err);
+                }
             }
             Ok(Type::Text)
         }
@@ -569,17 +572,43 @@ fn interpolation_error(part: &Expr, env: &TypeEnv) -> Option<MelocDiagnostic> {
     if !matches!(base_type, Type::Optional(_)) {
         return None;
     }
-    let what = match full_name(base) {
-        Some(name) => format!("'{{{name}}}'"),
-        None => "a value between braces".to_string(),
-    };
     Some(MelocDiagnostic::new(
         ErrorCode::TypePossiblyNone,
         format!(
-            "{what} cannot be inserted into a text: it is a [{base_type}], which may be none{}",
+            "{} cannot be inserted into a text: it is a [{base_type}], which may be none{}",
+            interpolated_name(base),
             presence_hint(base, env)
         ),
     ))
+}
+
+/// The error of an interpolated list. Its items would be joined without any
+/// separator, so that `list(4, 8)` would silently look like 48.
+fn interpolated_list(part: &Expr, env: &TypeEnv) -> Option<MelocDiagnostic> {
+    let Expr::PropertyAccess { base, .. } = part else {
+        return None;
+    };
+    let base_type = infer(base, env).ok()?;
+    if !matches!(base_type, Type::List(_)) {
+        return None;
+    }
+    let name = full_name(base).unwrap_or_else(|| "...".to_string());
+    Some(MelocDiagnostic::new(
+        ErrorCode::TypeMismatch,
+        format!(
+            "{} cannot be inserted into a text: it is a [{base_type}]; join its items with a \
+             separator, as in '{{{name}.join-as-text(\\\", \\\")}}', or without it, as in \
+             '{{{name}.as-text}}'",
+            interpolated_name(base)
+        ),
+    ))
+}
+
+fn interpolated_name(base: &Expr) -> String {
+    match full_name(base) {
+        Some(name) => format!("'{{{name}}}'"),
+        None => "a value between braces".to_string(),
+    }
 }
 
 /// Explains where the `none` comes from when a text is converted or shortened.

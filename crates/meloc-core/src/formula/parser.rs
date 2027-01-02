@@ -241,7 +241,8 @@ fn parse_levels(source: &str) -> Result<(Expr, usize)> {
     Ok((expr, parser.levels))
 }
 
-/// Builds a text; an interpolated `{x}` is `x.as-text`.
+/// Builds a text; an interpolated `{x}` is `x.as-text`. Lists are rejected
+/// when the types are checked.
 fn text_expr(parts: Vec<TextPart>) -> Result<(Expr, usize)> {
     let literal = |text: String| Expr::Literal(RuntimeValue::Text(super::native::unified(text)));
     if let [TextPart::Literal(text)] = parts.as_slice() {
